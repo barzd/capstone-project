@@ -227,7 +227,7 @@ jobs:
         env:
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
         run: |
-          curl --fail --silent --show-error --max-time 30 \
+          curl --fail-with-body --silent --show-error --max-time 30 \
             --request POST --url-query "ref=$GITHUB_SHA" "$RENDER_DEPLOY_HOOK_URL"
 
       - name: Upload frontend to Cloudflare Pages
