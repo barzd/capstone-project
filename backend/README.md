@@ -22,14 +22,19 @@ Events tab for the backend result. The hook confirms that Render accepted the re
 
    Set `MONGODB_URI`, a production `DJANGO_SECRET_KEY`, and `DJANGO_DEBUG=false`
    in Render. Allow the Render service to connect in MongoDB Atlas Network Access.
-   Set `ALLOWED_HOSTS` to the backend hostnames, such as
-   `api.example.com,your-service.onrender.com`. Set `CORS_ALLOWED_ORIGINS` to
-   the HTTPS frontend origin, such as `https://app.example.com`. Django also uses
-   this list for CSRF.
+   Set these environment variables on the Render service:
 
-2. Create a Cloudflare Pages Direct Upload project with production branch `main`.
-   Use HTTPS subdomains under the same domain, such as `app.example.com` on Pages
-   and `api.example.com` on Render, so browsers can send Django session cookies.
+   | Variable | Value |
+   |---|---|
+   | `ALLOWED_HOSTS` | `capstone-project-lwov.onrender.com,lostandfound-770.pages.dev` |
+   | `CORS_ALLOWED_ORIGINS` | `https://lostandfound-770.pages.dev` |
+   | `DJANGO_USE_X_FORWARDED_HOST` | `true` |
+
+2. Use the existing Cloudflare Pages project with production branch `main`.
+   The workflow bundles the Pages Function with the frontend. It forwards Django
+   requests to Render while the browser uses the Pages origin for session cookies.
+   If the project has a Cloudflare Git integration, disable its automatic builds
+   so GitHub Actions handles deployments.
 
 3. In GitHub, open **Settings → Secrets and variables → Actions**.
 
@@ -39,9 +44,16 @@ Events tab for the backend result. The hook confirms that Render accepted the re
    | Secret | `CLOUDFLARE_API_TOKEN` | Cloudflare API token with Account → Cloudflare Pages → Edit |
    | Secret | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
    | Variable | `CLOUDFLARE_PAGES_PROJECT` | Pages project name |
-   | Variable | `VITE_API_URL` | HTTPS backend origin, such as `https://api.example.com`, without `/api` |
 
    Keep the existing `MONGODB_URI` and `DJANGO_SECRET_KEY` GitHub secrets configured for CI.
+
+4. If using Google sign-in, add
+   `https://lostandfound-770.pages.dev/accounts/google/login/callback/`
+   to the OAuth client's authorized redirect URIs.
+
+5. After GitHub Actions finishes and the Render deploy is live, open
+   `https://lostandfound-770.pages.dev/api/auth/csrf/` and confirm it returns JSON.
+   Sign in from the Pages site and verify that `/api/auth/user/` returns HTTP 200.
 
 ## Already configured: pulling the latest changes
 

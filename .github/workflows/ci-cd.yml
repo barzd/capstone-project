@@ -184,7 +184,7 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
-      VITE_API_URL: ${{ vars.VITE_API_URL }}
+      VITE_API_URL: "https://lostandfound-770.pages.dev"
       CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
     steps:
       - name: Check deployment configuration
@@ -193,16 +193,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          for name in RENDER_DEPLOY_HOOK_URL CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_PAGES_PROJECT VITE_API_URL; do
+          for name in RENDER_DEPLOY_HOOK_URL CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_PAGES_PROJECT; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Configure $name in GitHub Actions secrets or variables."
               exit 1
             fi
           done
-          if [[ "$VITE_API_URL" != https://* ]]; then
-            echo "::error::VITE_API_URL must be the HTTPS base URL of the backend."
-            exit 1
-          fi
 
       - name: Check out code
         uses: actions/checkout@v5
