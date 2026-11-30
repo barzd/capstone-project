@@ -5,44 +5,6 @@ Django + Django REST Framework, with MongoDB Atlas as the database (via `django-
 **Already set up?** Skip to [Already configured: pulling the latest changes](#already-configured-pulling-the-latest-changes).
 **First time on this machine?** Start with [First-time setup](#first-time-setup-windows--powershell).
 
-## Deploy with Render and Cloudflare Pages
-
-After tests pass on `main`, GitHub Actions requests a Render deploy for the
-tested commit and uploads the Vite build to Cloudflare Pages. Check Render's
-Events tab for the backend result. The hook confirms that Render accepted the request.
-
-1. Create a Render Python web service connected to this repo's `main` branch.
-   Set **Root Directory** to `backend` and turn off **Auto-Deploy**.
-
-   | Render setting | Value |
-   |---|---|
-   | Build Command | `pip install -r requirements.txt && python manage.py collectstatic --noinput` |
-   | Start Command | `python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT` |
-   | Python version environment variable | `PYTHON_VERSION=3.13.5` |
-
-   Set `MONGODB_URI`, a production `DJANGO_SECRET_KEY`, and `DJANGO_DEBUG=false`
-   in Render. Allow the Render service to connect in MongoDB Atlas Network Access.
-   Set `ALLOWED_HOSTS` to the backend hostnames, such as
-   `api.example.com,your-service.onrender.com`. Set `CORS_ALLOWED_ORIGINS` to
-   the HTTPS frontend origin, such as `https://app.example.com`. Django also uses
-   this list for CSRF.
-
-2. Create a Cloudflare Pages Direct Upload project with production branch `main`.
-   Use HTTPS subdomains under the same domain, such as `app.example.com` on Pages
-   and `api.example.com` on Render, so browsers can send Django session cookies.
-
-3. In GitHub, open **Settings → Secrets and variables → Actions**.
-
-   | Type | Name | Value |
-   |---|---|---|
-   | Secret | `RENDER_DEPLOY_HOOK_URL` | Deploy hook URL from the Render service settings |
-   | Secret | `CLOUDFLARE_API_TOKEN` | Cloudflare API token with Account → Cloudflare Pages → Edit |
-   | Secret | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
-   | Variable | `CLOUDFLARE_PAGES_PROJECT` | Pages project name |
-   | Variable | `VITE_API_URL` | HTTPS backend origin, such as `https://api.example.com`, without `/api` |
-
-   Keep the existing `MONGODB_URI` and `DJANGO_SECRET_KEY` GitHub secrets configured for CI.
-
 ## Already configured: pulling the latest changes
 
 If you already have a `venv` folder and a working `.env` in `backend`, run these each time you pull new code:
