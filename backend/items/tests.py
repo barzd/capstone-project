@@ -4,9 +4,11 @@ from unittest.mock import Mock, patch
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import Http404
 from django.test import RequestFactory, SimpleTestCase
+from django.urls import resolve, reverse
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.test import APIRequestFactory, force_authenticate
 
 from items.models import Item
 from items.photos import MAX_PHOTO_BYTES, move_photo_into, photo_response
@@ -52,6 +54,25 @@ class LostItemSerializerTests(SimpleTestCase):
 
 
 class LostItemViewSetTests(SimpleTestCase):
+    @patch.object(LostItemViewSet, "get_queryset", return_value=[])
+    def test_staff_request_queue_requires_superuser(self, get_queryset):
+        url = reverse("lost-items-staff")
+        view = resolve(url).func
+
+        for user, expected_status in (
+            (None, 403),
+            (make_user(1), 403),
+            (Mock(is_authenticated=True, is_staff=True, is_superuser=False), 403),
+            (make_user(2, is_superuser=True), 200),
+        ):
+            with self.subTest(user=user):
+                request = APIRequestFactory().get(url)
+                if user is not None:
+                    force_authenticate(request, user=user)
+                self.assertEqual(view(request).status_code, expected_status)
+
+        get_queryset.assert_called_once_with()
+
     @patch("items.views.timezone.localdate", return_value=date(2026, 11, 4))
     def test_resolving_lost_item_adds_it_to_inventory(self, localdate):
         item = Mock()
