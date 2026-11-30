@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "./api-base-url"
 import { useState, type FormEvent } from "react"
 import PhotoField from "./PhotoField"
 import ChoiceField, {
@@ -12,8 +13,8 @@ import {
   STORAGE_LOCATIONS,
 } from "./reportOptions"
 
-const inventoryApiUrl = `http://${window.location.hostname}:8000/api/inventory/`
-const csrfApiUrl = `http://${window.location.hostname}:8000/api/auth/csrf/`
+const inventoryApiUrl = `${API_BASE_URL}/api/inventory/`
+const csrfApiUrl = `${API_BASE_URL}/api/auth/csrf/`
 
 // Reports are linked to the logged-in user, so requests must carry the Django
 // session cookie plus a CSRF token (the same pattern the login screen uses).

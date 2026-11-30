@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "./api-base-url"
 import { lazy, Suspense, useEffect, useState } from "react"
 import InventoryScreen from "./Inventory"
 import { campusLocations } from "./campus-building-labels"
@@ -20,8 +21,8 @@ const imgBookmark = `${assetPathPrefix}/18d19.svg`
 const imgMessageCircle = `${assetPathPrefix}/611f4.svg`
 const imgCircleHelp = `${assetPathPrefix}/a0603.svg`
 const imgCircleX = `${assetPathPrefix}/85624.svg`
-const lostItemsApiUrl = `http://${window.location.hostname}:8000/api/lost-items/`
-const inventoryApiUrl = `http://${window.location.hostname}:8000/api/inventory/`
+const lostItemsApiUrl = `${API_BASE_URL}/api/lost-items/`
+const inventoryApiUrl = `${API_BASE_URL}/api/inventory/`
 
 type NavItem = {
   id: string
@@ -1575,8 +1576,6 @@ function ExampleChat({ onClose }: { onClose: () => void }) {
 // Change the backend address with VITE_API_URL in frontend/.env if needed.
 // ---------------------------------------------------------------------------
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL ?? `http://${window.location.hostname}:8000`
 if (
   typeof window !== "undefined" &&
   window.location.hostname === "localhost" &&
@@ -2293,7 +2292,7 @@ export default function App() {
   const checkoutItemId =
     searchParams.get("checkout") ?? searchParams.get("claim")
   const returningFromAdmin = searchParams.get("admin_inventory") === "1"
-  const [isLoggedIn, setIsLoggedIn] = useState(returningFromAdmin)
+  const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [username, setUsername] = useState<string | null>(null)
   const [authError, setAuthError] = useState("")
   const [activeItem, setActiveItem] = useState(() => {
@@ -2357,7 +2356,7 @@ export default function App() {
                 : "Could not verify your Google sign-in with Django.",
           )
         } else if (returningFromAdmin) {
-          setUsername("Username unavailable")
+          setAuthError("Could not verify your staff session with Django. Please sign in again.")
         }
       } finally {
         if (authReturn === "google" && !controller.signal.aborted) {
@@ -2414,10 +2413,15 @@ export default function App() {
       <LoginScreen
         error={authError}
         onAuthenticated={() => {
-          setIsLoggedIn(true)
           void loadCurrentUsername()
-            .then(setUsername)
-            .catch(() => setUsername("Username unavailable"))
+            .then((currentUsername) => {
+              setUsername(currentUsername)
+              setAuthError("")
+              setIsLoggedIn(true)
+            })
+            .catch(() => {
+              setAuthError("Could not verify your session with Django. Please sign in again.")
+            })
         }}
       />
     )
