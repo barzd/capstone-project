@@ -38,8 +38,6 @@ if not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
 
-USE_X_FORWARDED_HOST = os.getenv("DJANGO_USE_X_FORWARDED_HOST", "false").lower() == "true"
-
 ALLOWED_HOSTS = [
     host.strip()
     for host in os.environ.get(
