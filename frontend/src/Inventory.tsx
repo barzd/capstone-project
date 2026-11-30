@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "./api-base-url"
 import { useEffect, useState } from "react"
 import { ItemPhoto } from "./PhotoField"
 import ItemQRCode from "./ItemQRCode"
@@ -5,12 +6,12 @@ import CheckoutLog from "./CheckoutLog"
 
 const imgPackageCheck = `${import.meta.env.BASE_URL}assets/c05e7.svg`
 
-const inventoryApiUrl = `http://${window.location.hostname}:8000/api/inventory/`
+const inventoryApiUrl = `${API_BASE_URL}/api/inventory/`
 const staffInventoryApiUrl = `${inventoryApiUrl}staff/`
-const lostItemsApiUrl = `http://${window.location.hostname}:8000/api/lost-items/`
+const lostItemsApiUrl = `${API_BASE_URL}/api/lost-items/`
 
 const inventoryReturnPath = `/inventory-return/?origin=${encodeURIComponent(window.location.origin)}`
-const adminLoginUrl = `http://${window.location.hostname}:8000/admin/login/?next=${encodeURIComponent(inventoryReturnPath)}`
+const adminLoginUrl = `${API_BASE_URL}/admin/login/?next=${encodeURIComponent(inventoryReturnPath)}`
 
 type InventoryItem = {
   id: string
