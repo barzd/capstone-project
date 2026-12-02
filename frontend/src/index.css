@@ -64,6 +64,17 @@
   color: #f1f5f3;
 }
 
+.theme-dark .found-item-lost-match-select {
+  border-color: #34414c;
+  background-color: #161d24;
+  color: #f1f5f3;
+}
+
+.theme-dark .found-item-lost-match-select option {
+  background-color: #161d24;
+  color: #f1f5f3;
+}
+
 .theme-dark header,
 .theme-dark aside {
   background-color: #111820;
@@ -216,14 +227,50 @@
   background-color: #065f46;
 }
 
-.theme-dark .delete-report-button {
+.theme-dark .delete-report-button,
+.theme-dark .delete-item-button {
   border-color: #7f1d1d;
   background-color: #3b1f24;
   color: #fecaca;
 }
 
-.theme-dark .delete-report-button:hover {
+.theme-dark .delete-report-button:hover,
+.theme-dark .delete-item-button:hover {
   background-color: #54242c;
+}
+
+.theme-dark .deselect-pickup-button {
+  border-color: #047857;
+  background-color: #102a24;
+  color: #d1fae5;
+}
+
+.theme-dark .deselect-pickup-button:hover {
+  background-color: #183b31;
+}
+
+.theme-dark .pickup-selection-banner {
+  border-color: #047857;
+  background-color: #102a24;
+}
+
+.theme-dark .pickup-selection-title {
+  color: #d1fae5;
+}
+
+.theme-dark .pickup-selection-copy {
+  color: #a7f3d0;
+}
+
+.theme-dark .selected-pickup-badge {
+  background-color: #064e3b;
+  color: #d1fae5;
+}
+
+.theme-dark .pickup-unavailable-message {
+  border: 1px solid #6b4e14;
+  background-color: #3a2a12;
+  color: #fde68a;
 }
 
 .theme-dark .delete-report-error {

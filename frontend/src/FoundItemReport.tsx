@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 import PhotoField from "./PhotoField"
 import ChoiceField, {
   LocationDetailsField,
@@ -12,8 +12,71 @@ import {
   STORAGE_LOCATIONS,
 } from "./reportOptions"
 
-const inventoryApiUrl = `http://${window.location.hostname}:8000/api/inventory/`
-const csrfApiUrl = `http://${window.location.hostname}:8000/api/auth/csrf/`
+const apiBaseUrl = (
+  import.meta.env.VITE_API_URL ?? `http://${window.location.hostname}:8000`
+).replace(/\/$/, "")
+const inventoryApiUrl = `${apiBaseUrl}/api/inventory/`
+const lostItemsApiUrl = `${apiBaseUrl}/api/lost-items/`
+const csrfApiUrl = `${apiBaseUrl}/api/auth/csrf/`
+
+type LostItemOption = {
+  id: string
+  title: string
+  description: string
+  category: string
+  color: string
+  date: string
+  location: string
+}
+
+function parseLostItems(payload: unknown): LostItemOption[] {
+  const records = Array.isArray(payload)
+    ? payload
+    : typeof payload === "object" &&
+        payload !== null &&
+        "results" in payload &&
+        Array.isArray(payload.results)
+      ? payload.results
+      : null
+
+  if (!records) {
+    throw new Error("The Lost Items API returned an unexpected response.")
+  }
+
+  return records.map((record) => {
+    if (
+      typeof record !== "object" ||
+      record === null ||
+      !("id" in record) ||
+      !("title" in record) ||
+      typeof record.title !== "string"
+    ) {
+      throw new Error("A lost item is missing its ID or name.")
+    }
+
+    return {
+      id: String(record.id),
+      title: record.title,
+      description:
+        "description" in record && typeof record.description === "string"
+          ? record.description
+          : "",
+      category:
+        "category" in record && typeof record.category === "string"
+          ? record.category
+          : "",
+      color:
+        "color" in record && typeof record.color === "string"
+          ? record.color
+          : "",
+      date: "date" in record && typeof record.date === "string" ? record.date : "",
+      location:
+        "location" in record && typeof record.location === "string"
+          ? record.location
+          : "",
+    }
+  })
+}
 
 // Reports are linked to the logged-in user, so requests must carry the Django
 // session cookie plus a CSRF token (the same pattern the login screen uses).
@@ -59,6 +122,43 @@ function FoundItemReport({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [submittedItemId, setSubmittedItemId] = useState<string | null>(null)
+  const [lostItems, setLostItems] = useState<LostItemOption[]>([])
+  const [isLoadingLostItems, setIsLoadingLostItems] = useState(true)
+  const [lostItemsError, setLostItemsError] = useState<string | null>(null)
+  const [selectedLostItemId, setSelectedLostItemId] = useState("")
+  const selectedLostItem = lostItems.find(
+    (item) => item.id === selectedLostItemId,
+  )
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadLostItems() {
+      try {
+        const response = await fetch(lostItemsApiUrl, {
+          headers: { Accept: "application/json" },
+          credentials: "include",
+          signal: controller.signal,
+        })
+        if (!response.ok) {
+          throw new Error(`Could not load lost items (HTTP ${response.status}).`)
+        }
+        setLostItems(parseLostItems(await response.json()))
+      } catch (loadError) {
+        if (loadError instanceof Error && loadError.name === "AbortError") return
+        setLostItemsError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Could not load lost items.",
+        )
+      } finally {
+        if (!controller.signal.aborted) setIsLoadingLostItems(false)
+      }
+    }
+
+    void loadLostItems()
+    return () => controller.abort()
+  }, [])
 
   async function submitReport(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -77,10 +177,16 @@ function FoundItemReport({
       date: String(formData.get("date") ?? ""),
       storage_location: readChoice(formData, "storage_location"),
     }
+    const matchedLostItemId = String(
+      formData.get("matched_lost_item_id") ?? "",
+    )
 
     // Sent as multipart form data so an optional photo can go with the report.
     const body = new FormData()
     for (const [key, value] of Object.entries(item)) body.append(key, value)
+    if (matchedLostItemId) {
+      body.append("matched_lost_item_id", matchedLostItemId)
+    }
     if (photo) body.append("photo", photo, "photo.jpg")
 
     try {
@@ -96,9 +202,17 @@ function FoundItemReport({
         body,
       })
 
-      if (response.status === 401 || response.status === 403) {
+      if (response.status === 401) {
         throw new Error(
           "Your session has expired. Please log out, sign in again, and resubmit.",
+        )
+      }
+      if (
+        response.status === 403 &&
+        response.headers.get("content-type")?.includes("text/html")
+      ) {
+        throw new Error(
+          "Django rejected the request's CSRF origin. Refresh the page and try again.",
         )
       }
 
@@ -120,6 +234,7 @@ function FoundItemReport({
       }
 
       setSubmittedItemId(String(payload.id))
+      setSelectedLostItemId("")
       setFormKey((key) => key + 1)
       setPhoto(null)
     } catch (submitError) {
@@ -174,7 +289,7 @@ function FoundItemReport({
 
       <form
         className="space-y-5 rounded-3xl border border-[#dce9e3] bg-white p-6 shadow-sm sm:p-8"
-        key={formKey}
+        key={`${formKey}-${selectedLostItemId}`}
         onSubmit={submitReport}
       >
         <div className="grid gap-5 sm:grid-cols-2">
@@ -183,6 +298,7 @@ function FoundItemReport({
             <input
               autoComplete="off"
               className="w-full rounded-xl border border-[#cbd8d2] px-3 py-2.5 font-normal outline-none focus:border-[#006747] focus:ring-2 focus:ring-[#006747]/15"
+              defaultValue={selectedLostItem?.title ?? ""}
               maxLength={200}
               name="title"
               placeholder="e.g. Water bottle"
@@ -193,6 +309,7 @@ function FoundItemReport({
             label="Category"
             name="category"
             options={ITEM_CATEGORIES}
+            defaultValue={selectedLostItem?.category}
             otherLabel="Specify category"
             otherPlaceholder="Enter a category"
             placeholder="Select a category"
@@ -202,6 +319,7 @@ function FoundItemReport({
             label="Color"
             name="color"
             options={ITEM_COLORS}
+            defaultValue={selectedLostItem?.color}
             otherLabel="Specify color"
             otherMaxLength={50}
             otherPlaceholder="e.g. Navy and white"
@@ -236,11 +354,58 @@ function FoundItemReport({
             otherPlaceholder="e.g. Lupton Hall front office"
             placeholder="Select where it's kept (optional)"
           />
+          <fieldset className="space-y-2 sm:col-span-2">
+            <legend className="text-sm font-semibold text-[#17212b]">
+              Already in the Lost Items List? (optional)
+            </legend>
+            <p className="text-sm font-normal text-[#64748b]">
+              If this item matches an existing report, select it to update that
+              report instead of creating a duplicate. Item name, category,
+              color, and description will autofill; enter where and when it
+              was found. Matching a report is staff-only.
+            </p>
+            {lostItemsError ? (
+              <p className="text-sm text-red-700" role="alert">
+                {lostItemsError}
+              </p>
+            ) : (
+              <select
+                className="found-item-lost-match-select w-full rounded-xl border border-[#cbd8d2] bg-white px-3 py-2.5 font-normal outline-none focus:border-[#006747] focus:ring-2 focus:ring-[#006747]/15"
+                disabled={isLoadingLostItems || lostItems.length === 0}
+                name="matched_lost_item_id"
+                onChange={(event) =>
+                  {
+                    setSelectedLostItemId(event.currentTarget.value)
+                    setError(null)
+                    setSubmittedItemId(null)
+                    setPhoto(null)
+                  }
+                }
+                value={selectedLostItemId}
+              >
+                <option value="">
+                  {isLoadingLostItems
+                    ? "Loading lost items…"
+                    : lostItems.length === 0
+                      ? "No current lost item reports"
+                      : "No, this is a new item"}
+                </option>
+                {lostItems.map((lostItem) => (
+                  <option key={lostItem.id} value={lostItem.id}>
+                    {lostItem.title}
+                    {lostItem.location ? ` — ${lostItem.location}` : ""}
+                    {lostItem.date ? ` (${lostItem.date})` : ""}
+                  </option>
+                ))}
+              </select>
+            )}
+          </fieldset>
         </div>
         <label className="block space-y-1.5 text-sm font-semibold text-[#17212b]">
           Description
           <textarea
             className="min-h-28 w-full rounded-xl border border-[#cbd8d2] px-3 py-2.5 font-normal outline-none focus:border-[#006747] focus:ring-2 focus:ring-[#006747]/15"
+            defaultValue={selectedLostItem?.description ?? ""}
             name="description"
             placeholder="Add helpful identifying details"
           />

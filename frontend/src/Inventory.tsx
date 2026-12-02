@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { ItemPhoto } from "./PhotoField"
 import ItemQRCode from "./ItemQRCode"
 import CheckoutLog from "./CheckoutLog"
+import PickupAppointmentLog from "./PickupAppointmentLog"
 
 const imgPackageCheck = `${import.meta.env.BASE_URL}assets/c05e7.svg`
 
@@ -209,8 +210,9 @@ function getCsrfToken(): string | null {
 
 function InventoryScreen() {
   const [selectedTab, setSelectedTab] =
-    useState<"requests" | "found" | "checkouts">("requests")
+    useState<"requests" | "found" | "checkouts" | "appointments">("requests")
   const [checkoutCount, setCheckoutCount] = useState<number | null>(null)
+  const [appointmentCount, setAppointmentCount] = useState<number | null>(null)
   const [items, setItems] = useState<InventoryItem[]>([])
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
   const [lostItems, setLostItems] = useState<InventoryItem[]>([])
@@ -247,8 +249,14 @@ function InventoryScreen() {
     sortItems(lostItems, selectedSortOptions, dateSortOrder),
     searchQuery,
   )
-  const selectedItem =
-    items.find((item) => item.id === selectedItemId) ?? null
+  const selectedItem = items.find((item) => item.id === selectedItemId) ?? null
+
+  function removePickedUpItem(itemId: string) {
+    setItems((currentItems) =>
+      currentItems.filter((item) => item.id !== itemId),
+    )
+    setSelectedItemId((currentId) => (currentId === itemId ? null : currentId))
+  }
 
   function updateSortOption(option: SortOption, isSelected: boolean) {
     setSelectedSortOptions((currentOptions) => {
@@ -469,7 +477,7 @@ function InventoryScreen() {
   async function deleteItem(item: InventoryItem) {
     if (
       !window.confirm(
-        `Mark "${item.title}" as retrieved and remove it from the inventory? This cannot be undone.`,
+        `Delete "${item.title}" from the inventory? This cannot be undone.`,
       )
     ) {
       return
@@ -520,7 +528,9 @@ function InventoryScreen() {
       setItems((currentItems) =>
         currentItems.filter((currentItem) => currentItem.id !== item.id),
       )
-      setSelectedItemId((currentId) => (currentId === item.id ? null : currentId))
+      setSelectedItemId((currentId) =>
+        currentId === item.id ? null : currentId,
+      )
     } catch (requestError) {
       setDeleteError(
         requestError instanceof Error
@@ -560,7 +570,7 @@ function InventoryScreen() {
 
       <nav
         aria-label="Inventory section"
-        className="grid grid-cols-3 gap-3 rounded-2xl border border-[#dce9e3] bg-white p-2 shadow-sm"
+        className="grid grid-cols-2 gap-3 rounded-2xl border border-[#dce9e3] bg-white p-2 shadow-sm sm:grid-cols-4"
       >
         {[
           {
@@ -579,6 +589,12 @@ function InventoryScreen() {
             id: "checkouts" as const,
             label: "Checkouts",
             count: checkoutCount ?? "—",
+            isLoading: false,
+          },
+          {
+            id: "appointments" as const,
+            label: "Pickup Appointments",
+            count: appointmentCount ?? "—",
             isLoading: false,
           },
         ].map((tab) => {
@@ -615,6 +631,11 @@ function InventoryScreen() {
 
       {selectedTab === "checkouts" ? (
         <CheckoutLog onCountChange={setCheckoutCount} />
+      ) : selectedTab === "appointments" ? (
+        <PickupAppointmentLog
+          onCountChange={setAppointmentCount}
+          onItemPickedUp={removePickedUpItem}
+        />
       ) : selectedTab === "requests" ? (
         <section className="overflow-hidden rounded-3xl border border-[#dce9e3] bg-white shadow-sm">
           <div className="flex flex-col justify-between gap-4 border-b border-[#dce9e3] p-6 sm:flex-row sm:items-center sm:p-8">
@@ -980,14 +1001,14 @@ function InventoryScreen() {
                       </td>
                       <td className="px-6 py-4 text-right">
                         <button
-                          className="item-retrieved-button rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                            className="delete-item-button rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
                           disabled={deletingItemId !== null}
                           onClick={() => deleteItem(item)}
                           type="button"
                         >
                           {deletingItemId === item.id
-                            ? "Retrieving…"
-                            : "Item Retrieved"}
+                            ? "Deleting…"
+                            : "Delete"}
                         </button>
                       </td>
                     </tr>
