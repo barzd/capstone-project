@@ -43,6 +43,7 @@ class LostItemViewSet(viewsets.ModelViewSet):
     """Lost item reports.
 
     - Browsing reports: anyone (reporter details are never included)
+    - Staff request queue: superuser only
     - Submitting a report: must be logged in
     - Editing, closing, or deleting a report: only its owner or a superuser
     - Resolving a report into inventory: superuser only
@@ -55,13 +56,18 @@ class LostItemViewSet(viewsets.ModelViewSet):
     serializer_class = LostItemSerializer
 
     def get_permissions(self):
-        if self.action == "resolve":
+        if self.action in {"resolve", "staff"}:
             return [IsSuperUser()]
         if self.action in {"create", "mine"}:
             return [IsAuthenticated()]
         if self.action in {"update", "partial_update", "destroy", "close"}:
             return [IsAuthenticated(), IsOwnerOrSuperUser()]
         return [AllowAny()]
+
+    @action(detail=False, methods=["get"])
+    def staff(self, request):
+        """List open requests for the staff inventory screen."""
+        return self.list(request)
 
     def perform_create(self, serializer):
         # Always take the reporter from the session, never from the request
