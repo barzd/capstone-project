@@ -32,6 +32,8 @@ export type MyReport = {
   location: string
   date: string
   photo_url: string | null
+  status: "lost" | "found"
+  inventory_status: string
 }
 
 function text(record: Record<string, unknown>, key: string): string {
@@ -53,6 +55,8 @@ function parseReport(record: unknown): MyReport {
     location: text(r, "location"),
     date: text(r, "date"),
     photo_url: typeof r.photo_url === "string" ? r.photo_url : null,
+    status: r.status === "found" ? "found" : "lost",
+    inventory_status: text(r, "inventory_status"),
   }
 }
 
@@ -247,23 +251,25 @@ function EditReportForm({
 }
 
 /**
- * The signed-in student's own open lost reports, with Edit and Close.
+ * The signed-in student's lost reports and recovered items.
  * User story: Report Management.
  */
 export default function MyReports({
   onChanged,
   onCountChange,
+  onSchedulePickup,
 }: {
-  /** Called after an edit or close so other lists can refresh. */
+  /** Called after an edit or delete so other lists can refresh. */
   onChanged: () => void
   onCountChange: (count: number | null) => void
+  onSchedulePickup: (report: MyReport) => void
 }) {
   const [reports, setReports] = useState<MyReport[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [closingId, setClosingId] = useState<string | null>(null)
   const [matchesId, setMatchesId] = useState<string | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
   useEffect(() => {
@@ -299,39 +305,39 @@ export default function MyReports({
     // Load once when the tab opens (onCountChange is a stable state setter).
   }, [])
 
-  async function closeReport(report: MyReport) {
+  async function deleteReport(report: MyReport) {
     if (
       !window.confirm(
-        `Close your report for "${report.title}"?\n\nDo this if you found your item or no longer need help. It will be removed from the Lost Items list.`,
+        `Delete your report for "${report.title}"?\n\nThis permanently removes the report and cannot be undone.`,
       )
     ) {
       return
     }
-    setClosingId(report.id)
+    setDeletingId(report.id)
     setError(null)
     setNotice(null)
     try {
       const csrfToken = await getCsrfToken()
       const response = await fetch(
-        `${lostItemsApiUrl}${encodeURIComponent(report.id)}/close/`,
+        `${lostItemsApiUrl}${encodeURIComponent(report.id)}/`,
         {
-          method: "POST",
+          method: "DELETE",
           headers: { Accept: "application/json", "X-CSRFToken": csrfToken },
           credentials: "include",
         },
       )
       if (!response.ok) {
-        throw new Error(await errorMessage(response, "Could not close the report"))
+        throw new Error(await errorMessage(response, "Could not delete the report"))
       }
       const remaining = reports.filter((item) => item.id !== report.id)
       setReports(remaining)
       onCountChange(remaining.length)
-      setNotice(`Closed your report for "${report.title}".`)
+      setNotice(`Deleted your report for "${report.title}".`)
       onChanged()
-    } catch (closeError) {
-      setError(closeError instanceof Error ? closeError.message : "Could not close the report.")
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Could not delete the report.")
     } finally {
-      setClosingId(null)
+      setDeletingId(null)
     }
   }
 
@@ -349,10 +355,11 @@ export default function MyReports({
           Your reports
         </p>
         <h2 className="mt-2 font-['Outfit:Bold'] text-2xl font-bold text-[#17212b]">
-          My Lost Item Reports
+          My Reports
         </h2>
         <p className="mt-1 text-sm text-[#64748b]">
-          Update your reports, or close one once you've found your item.
+          Update or delete your lost reports. Schedule a pickup when one is
+          found and available.
         </p>
       </div>
 
@@ -397,37 +404,55 @@ export default function MyReports({
                 </div>
                 {editingId !== report.id && (
                   <div className="flex shrink-0 flex-wrap gap-2">
-                    <button
-                      aria-expanded={matchesId === report.id}
-                      className="rounded-xl border border-[#006747] px-4 py-2 text-sm font-semibold text-[#006747] hover:bg-emerald-50 disabled:opacity-50"
-                      onClick={() => setMatchesId(matchesId === report.id ? null : report.id)}
-                      type="button"
-                    >
-                      {matchesId === report.id ? "Hide matches" : "✨ Find matches"}
-                    </button>
-                    <button
-                      className="rounded-xl border border-[#cbd8d2] px-4 py-2 text-sm font-semibold text-[#334155] hover:bg-emerald-50 disabled:opacity-50"
-                      disabled={closingId !== null}
-                      onClick={() => {
-                        setNotice(null)
-                        setEditingId(report.id)
-                      }}
-                      type="button"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      className="rounded-xl bg-[#006747] px-4 py-2 text-sm font-semibold text-white hover:bg-[#00523a] disabled:opacity-50"
-                      disabled={closingId !== null}
-                      onClick={() => closeReport(report)}
-                      type="button"
-                    >
-                      {closingId === report.id ? "Closing…" : "Close report"}
-                    </button>
+                    {report.status === "found" ? (
+                      report.inventory_status === "available" ? (
+                        <button
+                          className="rounded-xl bg-[#006747] px-4 py-2 text-sm font-semibold text-white hover:bg-[#00523a]"
+                          onClick={() => onSchedulePickup(report)}
+                          type="button"
+                        >
+                          Schedule pickup
+                        </button>
+                      ) : (
+                        <span className="self-center text-sm text-[#64748b]">
+                          Not available for pickup
+                        </span>
+                      )
+                    ) : (
+                      <>
+                        <button
+                          aria-expanded={matchesId === report.id}
+                          className="rounded-xl border border-[#006747] px-4 py-2 text-sm font-semibold text-[#006747] hover:bg-emerald-50 disabled:opacity-50"
+                          onClick={() => setMatchesId(matchesId === report.id ? null : report.id)}
+                          type="button"
+                        >
+                          {matchesId === report.id ? "Hide matches" : "✨ Find matches"}
+                        </button>
+                        <button
+                          className="rounded-xl border border-[#cbd8d2] px-4 py-2 text-sm font-semibold text-[#334155] hover:bg-emerald-50 disabled:opacity-50"
+                          disabled={deletingId !== null}
+                          onClick={() => {
+                            setNotice(null)
+                            setEditingId(report.id)
+                          }}
+                          type="button"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                          disabled={deletingId !== null}
+                          onClick={() => deleteReport(report)}
+                          type="button"
+                        >
+                          {deletingId === report.id ? "Deleting…" : "Delete"}
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
-              {matchesId === report.id && editingId !== report.id && (
+              {report.status === "lost" && matchesId === report.id && editingId !== report.id && (
                 <AIMatches reportId={report.id} />
               )}
               {editingId === report.id && (

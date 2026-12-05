@@ -19,12 +19,24 @@ from django.contrib import admin
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from config.views import csrf_token, inventory_return
-from items.views import InventoryViewSet, LostItemViewSet, describe_photo
+from items.views import (
+    InventoryViewSet,
+    ItemCheckoutViewSet,
+    LostItemViewSet,
+    PickupAppointmentViewSet,
+    describe_photo,
+)
 from . import password_reset, reset_pages
 
 router = DefaultRouter()
 router.register("lost-items", LostItemViewSet, basename="lost-items")
 router.register("inventory", InventoryViewSet, basename="inventory")
+router.register("checkouts", ItemCheckoutViewSet, basename="checkouts")
+router.register(
+    "pickup-appointments",
+    PickupAppointmentViewSet,
+    basename="pickup-appointments",
+)
 
 urlpatterns = [
     path("inventory-return/", inventory_return, name="inventory-return"),

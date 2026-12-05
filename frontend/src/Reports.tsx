@@ -1,8 +1,14 @@
 import { useEffect, useState } from "react"
 import { ItemPhoto } from "./PhotoField"
 import MyReports from "./MyReports"
+import {
+  createPickupAppointment,
+  type PickupDraft,
+} from "./pickupAppointments"
 
-const apiBaseUrl = (import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000").replace(/\/$/, "")
+const apiBaseUrl = (
+  import.meta.env.VITE_API_URL ?? `http://${window.location.hostname}:8000`
+).replace(/\/$/, "")
 const lostItemsApiUrl = `${apiBaseUrl}/api/lost-items/`
 const inventoryApiUrl = `${apiBaseUrl}/api/inventory/`
 
@@ -14,6 +20,7 @@ type ReportItem = {
   color: string
   location: string
   date: string
+  inventory_status: string
   photo_url: string | null
 }
 
@@ -72,6 +79,10 @@ function parseReports(payload: unknown): ReportItem[] {
         "location",
       ),
       date: optionalText("date" in record ? record.date : undefined, "date"),
+      inventory_status: optionalText(
+        "inventory_status" in record ? record.inventory_status : undefined,
+        "inventory status",
+      ),
       photo_url:
         "photo_url" in record && typeof record.photo_url === "string"
           ? record.photo_url
@@ -90,12 +101,22 @@ function ReportSection({
   items,
   isLoading,
   error,
+  onSchedulePickup,
+  schedulingItemId,
+  scheduledItemIds,
+  hasPickupDraft,
+  selectedPickupItemId,
 }: {
   title: string
   description: string
   items: ReportItem[]
   isLoading: boolean
   error: string | null
+  onSchedulePickup?: (item: ReportItem) => void
+  schedulingItemId?: string | null
+  scheduledItemIds: Set<string>
+  hasPickupDraft: boolean
+  selectedPickupItemId: string | null
 }) {
   return (
     <section className="overflow-hidden rounded-3xl border border-[#dce9e3] bg-white shadow-sm">
@@ -136,26 +157,52 @@ function ReportSection({
               <div className="flex gap-4">
                 <ItemPhoto title={item.title} url={item.photo_url} />
                 <div>
-                <h3 className="font-['Figtree:SemiBold'] font-semibold text-[#17212b]">
-                  {item.title}
-                </h3>
-                <p className="mt-1 text-sm text-[#64748b]">
-                  {[item.category, item.color, item.location]
-                    .filter(Boolean)
-                    .join(" · ") || "No item details provided"}
-                </p>
-                {item.description && (
-                  <p className="mt-2 whitespace-pre-wrap text-sm text-[#334155]">
-                    {item.description}
+                  <h3 className="font-['Figtree:SemiBold'] font-semibold text-[#17212b]">
+                    {item.title}
+                  </h3>
+                  {selectedPickupItemId === item.id && (
+                    <span className="selected-pickup-badge mt-1 inline-block rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                      Selected for pickup
+                    </span>
+                  )}
+                  <p className="mt-1 text-sm text-[#64748b]">
+                    {[item.category, item.color, item.location]
+                      .filter(Boolean)
+                      .join(" · ") || "No item details provided"}
                   </p>
-                )}
+                  {item.description && (
+                    <p className="mt-2 whitespace-pre-wrap text-sm text-[#334155]">
+                      {item.description}
+                    </p>
+                  )}
                 </div>
               </div>
-              <div className="flex items-center gap-3 text-xs text-[#64748b]">
-                <span>{formatDate(item.date)}</span>
-                <code className="max-w-40 break-all rounded-md border border-[#dce3e0] bg-[#f8faf9] px-2 py-1 font-mono">
-                  {item.id}
-                </code>
+              <div className="flex flex-wrap items-center gap-3 text-xs text-[#64748b]">
+                <div className="flex items-center gap-3">
+                  <span>{formatDate(item.date)}</span>
+                  <code className="max-w-40 break-all rounded-md border border-[#dce3e0] bg-[#f8faf9] px-2 py-1 font-mono">
+                    {item.id}
+                  </code>
+                </div>
+                {onSchedulePickup && item.inventory_status === "available" && (
+                  <button
+                    className="rounded-lg bg-[#006747] px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#00523a] disabled:cursor-not-allowed disabled:opacity-60"
+                    disabled={
+                      schedulingItemId !== null ||
+                      scheduledItemIds.has(item.id)
+                    }
+                    onClick={() => onSchedulePickup(item)}
+                    type="button"
+                  >
+                    {scheduledItemIds.has(item.id)
+                      ? "Pickup scheduled"
+                      : schedulingItemId === item.id
+                        ? "Scheduling…"
+                        : hasPickupDraft
+                          ? "Schedule pickup"
+                          : "Set pickup details"}
+                  </button>
+                )}
               </div>
             </li>
           ))}
@@ -165,10 +212,34 @@ function ReportSection({
   )
 }
 
-export default function ReportsScreen() {
-  const [selectedType, setSelectedType] = useState<"lost" | "found" | "mine">("lost")
+export default function ReportsScreen({
+  initialType = "lost",
+  pickupDraft,
+  onPickupScheduled,
+  onClearPickupItem,
+  onStartPickup,
+  selectedPickupItemId,
+}: {
+  initialType?: "lost" | "found"
+  pickupDraft: PickupDraft | null
+  onPickupScheduled: () => void
+  onClearPickupItem: () => void
+  onStartPickup: (itemId?: string) => void
+  selectedPickupItemId: string | null
+}) {
+  const [selectedType, setSelectedType] = useState<"lost" | "found" | "mine">(
+    initialType,
+  )
   const [myReportCount, setMyReportCount] = useState<number | null>(null)
-  // Bumped after editing/closing a report so the public lists reload.
+  const [schedulingItemId, setSchedulingItemId] = useState<string | null>(null)
+  const [scheduledItemIds, setScheduledItemIds] = useState<Set<string>>(
+    () => new Set(),
+  )
+  const [appointmentError, setAppointmentError] = useState<string | null>(null)
+  const [appointmentMessage, setAppointmentMessage] = useState<string | null>(
+    null,
+  )
+  // Bumped after editing/deleting a report so the public lists reload.
   const [reloadKey, setReloadKey] = useState(0)
   const [lostItems, setLostItems] = useState<ReportItem[]>([])
   const [foundItems, setFoundItems] = useState<ReportItem[]>([])
@@ -218,10 +289,49 @@ export default function ReportsScreen() {
   }, [reloadKey])
 
   const showingLostItems = selectedType === "lost"
-  const visibleItems = showingLostItems ? lostItems : foundItems
+  const selectedPickupItem = selectedPickupItemId
+    ? foundItems.find((item) => item.id === selectedPickupItemId)
+    : undefined
+  const selectedPickupItemUnavailable =
+    selectedPickupItemId !== null &&
+    !isLoadingFound &&
+    !foundError &&
+    (!selectedPickupItem || selectedPickupItem.inventory_status !== "available")
+  const visibleItems = selectedPickupItemId
+    ? selectedPickupItem?.inventory_status === "available"
+      ? [selectedPickupItem]
+      : []
+    : showingLostItems
+      ? lostItems
+      : foundItems
   const isLoading = showingLostItems ? isLoadingLost : isLoadingFound
   const error = showingLostItems ? lostError : foundError
   const title = showingLostItems ? "Lost Items" : "Found Items"
+
+  async function schedulePickup(item: ReportItem) {
+    if (!pickupDraft) {
+      onStartPickup(item.id)
+      return
+    }
+
+    setSchedulingItemId(item.id)
+    setAppointmentError(null)
+    setAppointmentMessage(null)
+    try {
+      await createPickupAppointment(item.id, pickupDraft)
+      setScheduledItemIds((current) => new Set(current).add(item.id))
+      setAppointmentMessage(`Pickup scheduled for ${item.title}.`)
+      onPickupScheduled()
+    } catch (requestError) {
+      setAppointmentError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Could not schedule pickup.",
+      )
+    } finally {
+      setSchedulingItemId(null)
+    }
+  }
 
   return (
     <div className="w-full max-w-6xl space-y-6">
@@ -237,6 +347,60 @@ export default function ReportsScreen() {
           section to view its latest reports.
         </p>
       </section>
+
+      {(pickupDraft || selectedPickupItemId) && (
+        <section className="pickup-selection-banner flex flex-col justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 sm:flex-row sm:items-center">
+          <div>
+            <p className="pickup-selection-title font-semibold text-emerald-900">
+              {pickupDraft ? "Pickup details ready" : "Pickup item selected"}
+            </p>
+            <p className="pickup-selection-copy mt-1 text-sm text-emerald-800">
+              {pickupDraft ? (
+                <>
+                  {pickupDraft.name} ·{" "}
+                  {new Date(
+                    `${pickupDraft.pickupDate}T${pickupDraft.pickupTime}`,
+                  ).toLocaleString()}{" "}
+                  · {pickupDraft.pickupLocation}.{" "}
+                  {selectedPickupItemId
+                    ? "Your selected item is shown below."
+                    : "Choose an available found item below."}
+                </>
+              ) : (
+                <>
+                  {selectedPickupItem?.title ?? "The item"} is selected. Enter
+                  pickup details to continue.
+                </>
+              )}
+            </p>
+          </div>
+          {selectedPickupItemId && (
+            <button
+              className="deselect-pickup-button shrink-0 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm font-semibold text-emerald-900 transition-colors hover:bg-emerald-100"
+              onClick={onClearPickupItem}
+              type="button"
+            >
+              Deselect item
+            </button>
+          )}
+        </section>
+      )}
+      {appointmentError && (
+        <p
+          className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700"
+          role="alert"
+        >
+          {appointmentError}
+        </p>
+      )}
+      {appointmentMessage && (
+        <p
+          className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800"
+          role="status"
+        >
+          {appointmentMessage}
+        </p>
+      )}
 
       <nav
         aria-label="Report type"
@@ -274,6 +438,9 @@ export default function ReportsScreen() {
               }`}
               key={option.id}
               onClick={() => setSelectedType(option.id)}
+              disabled={
+                selectedPickupItemId !== null && option.id !== "found"
+              }
               type="button"
             >
               <span className="font-['Figtree:SemiBold'] text-sm font-semibold sm:text-base">
@@ -297,19 +464,37 @@ export default function ReportsScreen() {
         <MyReports
           onChanged={() => setReloadKey((key) => key + 1)}
           onCountChange={setMyReportCount}
+          onSchedulePickup={(report) => onStartPickup(report.id)}
         />
       ) : (
-      <ReportSection
-        description={
-          showingLostItems
-            ? "Items people are looking to get back."
-            : "Items reported as found and added to Inventory."
-        }
-        error={error}
-        isLoading={isLoading}
-        items={visibleItems}
-        title={title}
-      />
+        <>
+          {selectedPickupItemUnavailable ? (
+            <p
+              className="pickup-unavailable-message rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900"
+              role="alert"
+            >
+              This item is no longer available for pickup. Return to My Reports
+              to choose another available item.
+            </p>
+          ) : (
+            <ReportSection
+              description={
+                showingLostItems
+                  ? "Items people are looking to get back."
+                  : "Items reported as found and added to Inventory."
+              }
+              error={error}
+              hasPickupDraft={pickupDraft !== null}
+              isLoading={isLoading}
+              items={visibleItems}
+              onSchedulePickup={showingLostItems ? undefined : schedulePickup}
+              scheduledItemIds={scheduledItemIds}
+              schedulingItemId={schedulingItemId}
+              selectedPickupItemId={selectedPickupItemId}
+              title={title}
+            />
+          )}
+        </>
       )}
     </div>
   )

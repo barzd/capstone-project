@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "include": [
+    "/api", "/api/*",
+    "/admin", "/admin/*",
+    "/accounts", "/accounts/*",
+    "/static/*",
+    "/inventory-return", "/inventory-return/*",
+    "/forgot-password", "/forgot-password/*",
+    "/reset-password", "/reset-password/*"
+  ],
+  "exclude": []
+}

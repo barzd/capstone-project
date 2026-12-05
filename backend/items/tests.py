@@ -1,26 +1,39 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone as dt_timezone
 from unittest.mock import Mock, patch
 
+from bson import ObjectId
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import Http404
 from django.test import RequestFactory, SimpleTestCase
+from django.urls import resolve, reverse
 from rest_framework import serializers
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.test import APIRequestFactory, force_authenticate
 
 from items import ai
-from items.models import Item
+from items.models import Item, PickupAppointment
 from items.photos import MAX_PHOTO_BYTES, move_photo_into, photo_response
 from items.serializers import (
+    CheckoutItemInfoSerializer,
+    FoundItemCreateSerializer,
+    ItemCheckoutCreateSerializer,
     ItemSerializer,
     LostItemSerializer,
+    MyReportSerializer,
+    PickupAppointmentCreateSerializer,
+    PickupAppointmentReceiptSerializer,
+    StaffPickupAppointmentSerializer,
+    StaffItemCheckoutSerializer,
     StaffItemSerializer,
 )
 from items.views import (
     InventoryViewSet,
+    ItemCheckoutViewSet,
     IsOwnerOrSuperUser,
     IsSuperUser,
     LostItemViewSet,
+    PickupAppointmentViewSet,
 )
 
 
@@ -49,6 +62,46 @@ class LostItemSerializerTests(SimpleTestCase):
 
 
 class LostItemViewSetTests(SimpleTestCase):
+    @patch("items.views.Item.objects.filter")
+    def test_my_reports_includes_owned_found_items_for_pickup(self, filter_items):
+        user = make_user(7)
+        queryset = Mock()
+        filter_items.return_value.defer.return_value.order_by.return_value = queryset
+        view = LostItemViewSet()
+        view.request = Mock(user=user)
+        view.get_serializer = Mock(return_value=Mock(data=[]))
+
+        response = view.mine(view.request)
+
+        filter_items.assert_called_once_with(
+            reported_by=user,
+            status__in=["lost", "found"],
+        )
+        filter_items.return_value.defer.assert_called_once_with("photo")
+        filter_items.return_value.defer.return_value.order_by.assert_called_once_with(
+            "-created_at"
+        )
+        self.assertEqual(response.data, [])
+
+    @patch.object(LostItemViewSet, "get_queryset", return_value=[])
+    def test_staff_request_queue_requires_superuser(self, get_queryset):
+        url = reverse("lost-items-staff")
+        view = resolve(url).func
+
+        for user, expected_status in (
+            (None, 403),
+            (make_user(1), 403),
+            (Mock(is_authenticated=True, is_staff=True, is_superuser=False), 403),
+            (make_user(2, is_superuser=True), 200),
+        ):
+            with self.subTest(user=user):
+                request = APIRequestFactory().get(url)
+                if user is not None:
+                    force_authenticate(request, user=user)
+                self.assertEqual(view(request).status_code, expected_status)
+
+        get_queryset.assert_called_once_with()
+
     @patch("items.views.timezone.localdate", return_value=date(2026, 11, 4))
     def test_resolving_lost_item_adds_it_to_inventory(self, localdate):
         item = Mock()
@@ -70,12 +123,46 @@ class LostItemViewSetTests(SimpleTestCase):
 
 
 class InventoryViewSetTests(SimpleTestCase):
+    def test_inventory_create_accepts_optional_lost_report_match(self):
+        self.assertIn(
+            "matched_lost_item_id",
+            FoundItemCreateSerializer().fields,
+        )
+        view = InventoryViewSet()
+        view.action = "create"
+        self.assertIs(
+            view.get_serializer_class(),
+            FoundItemCreateSerializer,
+        )
+
+    def test_matching_found_item_updates_selected_lost_report(self):
+        serializer = FoundItemCreateSerializer()
+        lost_item = Mock()
+        found_item = Mock()
+
+        with patch.object(serializer, "update", return_value=found_item) as update:
+            result = serializer.create(
+                {"matched_lost_item": lost_item, "title": "Water bottle"}
+            )
+
+        update.assert_called_once_with(
+            lost_item,
+            {"title": "Water bottle"},
+        )
+        self.assertIs(result, found_item)
+
     def test_inventory_read_access_is_public(self):
         for action in ("list", "retrieve"):
             view = InventoryViewSet()
             view.action = action
 
             self.assertIsInstance(view.get_permissions()[0], AllowAny)
+
+    def test_staff_inventory_requires_a_superuser(self):
+        view = InventoryViewSet()
+        view.action = "staff"
+
+        self.assertIsInstance(view.get_permissions()[0], IsSuperUser)
 
     def test_inventory_deletion_remains_superuser_only(self):
         view = InventoryViewSet()
@@ -98,6 +185,24 @@ class InventoryViewSetTests(SimpleTestCase):
             reported_by=view.request.user,
         )
 
+    def test_only_staff_can_match_existing_lost_reports(self):
+        serializer = Mock(
+            validated_data={
+                "status": "found",
+                "matched_lost_item": Mock(),
+            }
+        )
+        view = InventoryViewSet()
+        view.request = Mock(user=make_user(7))
+
+        with self.assertRaisesMessage(
+            PermissionDenied,
+            "Only staff can match a found item to an existing lost report.",
+        ):
+            view.perform_create(serializer)
+
+        serializer.save.assert_not_called()
+
     def test_lost_item_is_rejected_by_inventory(self):
         item_serializer = Mock()
         item_serializer.validated_data = {"status": "lost"}
@@ -112,6 +217,284 @@ class InventoryViewSetTests(SimpleTestCase):
     def test_item_id_is_generated_by_database_and_read_only_in_api(self):
         self.assertTrue(Item._meta.pk.auto_created)
         self.assertTrue(ItemSerializer().fields["id"].read_only)
+
+
+class ItemCheckoutViewSetTests(SimpleTestCase):
+    def test_public_checkout_submission_and_staff_only_log(self):
+        create_view = ItemCheckoutViewSet()
+        create_view.action = "create"
+        self.assertIsInstance(create_view.get_permissions()[0], AllowAny)
+
+        for action in ("list", "destroy"):
+            staff_view = ItemCheckoutViewSet()
+            staff_view.action = action
+            self.assertIsInstance(staff_view.get_permissions()[0], IsSuperUser)
+
+    def test_checkout_form_and_staff_log_expose_only_required_fields(self):
+        self.assertEqual(
+            set(ItemCheckoutCreateSerializer().fields),
+            {"item_id", "name", "checked_out_date"},
+        )
+        self.assertEqual(
+            set(CheckoutItemInfoSerializer().fields),
+            {"id", "title", "category", "color", "location", "date", "photo_url"},
+        )
+        self.assertEqual(
+            set(StaffItemCheckoutSerializer().fields),
+            {"id", "item_title", "name", "checked_out_date"},
+        )
+
+    def test_checkout_name_is_trimmed_and_must_not_be_blank(self):
+        serializer = ItemCheckoutCreateSerializer()
+
+        self.assertEqual(serializer.validate_name("  Alex Smith  "), "Alex Smith")
+        with self.assertRaisesMessage(ValidationError, "Enter your name."):
+            serializer.validate_name("   ")
+
+    @patch("items.serializers.timezone.localdate", return_value=date(2026, 11, 4))
+    def test_checkout_date_cannot_be_in_the_future(self, localdate):
+        serializer = ItemCheckoutCreateSerializer()
+
+        with self.assertRaisesMessage(
+            ValidationError, "The checkout date cannot be in the future."
+        ):
+            serializer.validate_checked_out_date(date(2026, 11, 5))
+
+    @patch("items.serializers.ItemCheckout.objects.filter")
+    def test_existing_checkout_prevents_another_checkout(self, checkout_filter):
+        checkout_filter.return_value.exists.return_value = True
+        serializer = ItemCheckoutCreateSerializer()
+
+        with self.assertRaisesMessage(
+            ValidationError, "This item already has a checkout record."
+        ):
+            serializer.validate({"item": Mock()})
+
+    @patch("items.views.ItemCheckoutReceiptSerializer")
+    def test_checkout_records_item_snapshot_and_marks_item_claimed(self, receipt):
+        item = Mock(pk="item-123", title="Blue water bottle")
+        serializer = Mock(
+            validated_data={"item": item},
+            instance=Mock(),
+        )
+        serializer.is_valid.return_value = True
+        view = ItemCheckoutViewSet()
+        view.get_serializer = Mock(return_value=serializer)
+        view.request = Mock(data={})
+        receipt.return_value.data = {"checked_out_date": "2026-11-04"}
+
+        response = view.create(view.request)
+
+        self.assertEqual(response.status_code, 201)
+        item.save.assert_called_once_with(update_fields=["inventory_status"])
+        self.assertEqual(item.inventory_status, "claimed")
+        serializer.save.assert_called_once_with(
+            item_identifier="item-123",
+            item_title="Blue water bottle",
+        )
+
+
+class PickupAppointmentTests(SimpleTestCase):
+    def test_booking_requires_authentication_and_staff_list_requires_superuser(self):
+        create_view = PickupAppointmentViewSet()
+        create_view.action = "create"
+        self.assertIsInstance(create_view.get_permissions()[0], IsAuthenticated)
+
+        list_view = PickupAppointmentViewSet()
+        list_view.action = "list"
+        self.assertIsInstance(list_view.get_permissions()[0], IsSuperUser)
+
+        confirm_view = PickupAppointmentViewSet()
+        confirm_view.action = "confirm"
+        self.assertIsInstance(confirm_view.get_permissions()[0], IsSuperUser)
+
+    def test_user_and_staff_serializers_expose_only_appointment_fields(self):
+        create_serializer = PickupAppointmentCreateSerializer()
+        self.assertEqual(
+            set(create_serializer.fields),
+            {"item_id", "name", "scheduled_at", "pickup_location"},
+        )
+        self.assertTrue(create_serializer.fields["name"].required)
+        self.assertEqual(
+            set(create_serializer.fields["pickup_location"].choices),
+            {"University Police", "Residence Hall Director"},
+        )
+        self.assertEqual(
+            set(StaffPickupAppointmentSerializer().fields),
+            {
+                "id",
+                "item_id",
+                "item_title",
+                "name",
+                "email",
+                "scheduled_at",
+                "pickup_location",
+                "status",
+            },
+        )
+        self.assertEqual(
+            set(PickupAppointmentReceiptSerializer().fields),
+            {"id", "scheduled_at"},
+        )
+
+    @patch("items.serializers.timezone.now")
+    def test_pickup_time_must_be_in_the_future(self, now):
+        current_time = datetime(2026, 11, 4, 14, 0, tzinfo=dt_timezone.utc)
+        now.return_value = current_time
+        serializer = PickupAppointmentCreateSerializer()
+
+        self.assertEqual(
+            serializer.validate_scheduled_at(
+                current_time + timedelta(hours=1)
+            ),
+            current_time + timedelta(hours=1),
+        )
+        with self.assertRaisesMessage(
+            ValidationError, "Choose a pickup time in the future."
+        ):
+            serializer.validate_scheduled_at(current_time)
+
+    def test_pickup_location_is_trimmed_and_cannot_be_blank(self):
+        serializer = PickupAppointmentCreateSerializer()
+
+        self.assertEqual(
+            serializer.validate_pickup_location("  Library  "),
+            "Library",
+        )
+        with self.assertRaisesMessage(
+            ValidationError, "Enter a pickup location."
+        ):
+            serializer.validate_pickup_location("   ")
+
+    def test_pickup_name_is_trimmed_and_cannot_be_blank(self):
+        serializer = PickupAppointmentCreateSerializer()
+
+        self.assertEqual(serializer.validate_name("  Alex Smith  "), "Alex Smith")
+        with self.assertRaisesMessage(ValidationError, "Enter your name."):
+            serializer.validate_name("   ")
+
+    @patch("items.serializers.timezone.now")
+    def test_pickup_time_uses_fifteen_minute_increments(self, now):
+        current_time = datetime(2026, 11, 4, 12, 0, tzinfo=dt_timezone.utc)
+        now.return_value = current_time
+        serializer = PickupAppointmentCreateSerializer()
+
+        self.assertEqual(
+            serializer.validate_scheduled_at(
+                datetime(2026, 11, 4, 15, 15, tzinfo=dt_timezone.utc)
+            ),
+            datetime(2026, 11, 4, 15, 15, tzinfo=dt_timezone.utc),
+        )
+        with self.assertRaisesMessage(
+            ValidationError, "Choose a pickup time in 15-minute increments."
+        ):
+            serializer.validate_scheduled_at(
+                datetime(2026, 11, 4, 15, 10, tzinfo=dt_timezone.utc)
+            )
+
+    @patch("items.serializers.timezone.now")
+    def test_pickup_time_must_be_between_nine_am_and_five_pm_eastern(self, now):
+        now.return_value = datetime(
+            2026, 11, 4, 12, 0, tzinfo=dt_timezone.utc
+        )
+        serializer = PickupAppointmentCreateSerializer()
+
+        for allowed_time in (
+            datetime(2026, 11, 4, 14, 0, tzinfo=dt_timezone.utc),
+            datetime(2026, 11, 4, 22, 0, tzinfo=dt_timezone.utc),
+        ):
+            self.assertEqual(
+                serializer.validate_scheduled_at(allowed_time), allowed_time
+            )
+
+        for disallowed_time in (
+            datetime(2026, 11, 4, 13, 45, tzinfo=dt_timezone.utc),
+            datetime(2026, 11, 4, 22, 15, tzinfo=dt_timezone.utc),
+        ):
+            with self.assertRaisesMessage(
+                ValidationError,
+                "Choose a pickup time between 9:00 AM and 5:00 PM Eastern Time.",
+            ):
+                serializer.validate_scheduled_at(disallowed_time)
+
+    def test_appointment_is_tied_to_logged_in_user_and_item_snapshot(self):
+        item = Mock(pk="item-123", title="Blue water bottle")
+        serializer = Mock(validated_data={"item": item})
+        view = PickupAppointmentViewSet()
+        view.request = Mock(user=make_user(7))
+
+        view.perform_create(serializer)
+
+        serializer.save.assert_called_once_with(
+            scheduled_by=view.request.user,
+            item_identifier="item-123",
+            item_title="Blue water bottle",
+        )
+
+    def test_confirming_pickup_marks_item_returned_and_appointment_confirmed(self):
+        item = Mock(status="found", inventory_status="available")
+        appointment = Mock(status="scheduled", item=item)
+
+        PickupAppointmentViewSet.complete_pickup(appointment)
+
+        self.assertEqual(item.status, "returned")
+        self.assertEqual(item.inventory_status, "claimed")
+        item.save.assert_called_once_with(
+            update_fields=["status", "inventory_status"]
+        )
+        self.assertEqual(appointment.status, "confirmed")
+        appointment.save.assert_called_once_with(update_fields=["status"])
+
+    def test_confirming_appointment_twice_does_not_repeat_item_update(self):
+        item = Mock(status="returned", inventory_status="claimed")
+        appointment = Mock(status="confirmed", item=item)
+
+        PickupAppointmentViewSet.complete_pickup(appointment)
+
+        item.save.assert_not_called()
+        appointment.save.assert_not_called()
+
+    @patch("items.views.PickupAppointmentReceiptSerializer")
+    def test_create_returns_json_safe_receipt(self, receipt_serializer):
+        item = Mock(pk="item-123", title="Blue water bottle")
+        serializer = Mock(
+            validated_data={"item": item},
+            instance=Mock(),
+        )
+        serializer.is_valid.return_value = True
+        view = PickupAppointmentViewSet()
+        view.get_serializer = Mock(return_value=serializer)
+        view.request = Mock(data={}, user=make_user(7))
+        receipt_serializer.return_value.data = {
+            "id": "appointment-123",
+            "scheduled_at": "2026-11-04T15:15:00Z",
+        }
+
+        response = view.create(view.request)
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data, receipt_serializer.return_value.data)
+        serializer.save.assert_called_once_with(
+            scheduled_by=view.request.user,
+            item_identifier="item-123",
+            item_title="Blue water bottle",
+        )
+
+    def test_receipt_converts_mongo_object_id_to_string(self):
+        appointment_id = ObjectId()
+        appointment = PickupAppointment(
+            pk=appointment_id,
+            item_identifier="item-123",
+            item_title="Blue water bottle",
+            name="Alex Smith",
+            scheduled_at=datetime(2026, 11, 4, 15, 15, tzinfo=dt_timezone.utc),
+            pickup_location="University Police",
+        )
+
+        receipt = PickupAppointmentReceiptSerializer(appointment).data
+
+        self.assertEqual(receipt["id"], str(appointment_id))
+        self.assertIsInstance(receipt["id"], str)
 
 
 def make_user(pk, *, is_superuser=False, is_authenticated=True):
@@ -133,6 +516,16 @@ class PrivacyProtectionTests(SimpleTestCase):
             self.assertNotIn("reported_by", fields)
             self.assertNotIn("reported_by_username", fields)
             self.assertNotIn("reported_by_email", fields)
+
+    def test_my_report_serializer_exposes_pickup_eligibility(self):
+        fields = set(MyReportSerializer().fields)
+        self.assertIn("status", fields)
+        self.assertIn("inventory_status", fields)
+        self.assertNotIn("reported_by", fields)
+
+        view = LostItemViewSet()
+        view.action = "mine"
+        self.assertIs(view.get_serializer_class(), MyReportSerializer)
 
     def test_staff_serializer_shows_reporter_for_follow_up(self):
         fields = set(StaffItemSerializer().fields)
