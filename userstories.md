@@ -35,7 +35,7 @@ Keep a staff-only record of found-item pickups.
 ## Epic 5: Pickup & Recovery
 Guide verified owners through getting their item back.
 
-- **Pickup & Recovery:** As a verified owner, I want to schedule a pickup, so that I know when and where to retrieve my item.
+- ~~**Pickup & Recovery:** As a signed-in user, I want to schedule a pickup for my recovered item from My Reports, so that it is selected automatically and I know when and where to retrieve it.~~
 - **Pickup Directions:** As a verified owner, I want to see directions to the pickup location, so that I know where to collect my item.
 - **Item Recovery Confirmation:** As a student, I want to mark my item as recovered, so that others know it is no longer missing.
 

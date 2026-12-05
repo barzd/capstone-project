@@ -1,20 +1,25 @@
 from rest_framework import mixins, viewsets
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.utils.decorators import method_decorator
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
-from .models import Item, ItemCheckout
+from .models import Item, ItemCheckout, PickupAppointment
 from .photos import photo_response
 from .serializers import (
     CheckoutItemInfoSerializer,
+    FoundItemCreateSerializer,
     ItemCheckoutCreateSerializer,
     ItemCheckoutReceiptSerializer,
     ItemSerializer,
     LostItemSerializer,
+    MyReportSerializer,
+    PickupAppointmentCreateSerializer,
+    PickupAppointmentReceiptSerializer,
     StaffItemCheckoutSerializer,
+    StaffPickupAppointmentSerializer,
     StaffItemSerializer,
 )
 
@@ -47,7 +52,7 @@ class LostItemViewSet(viewsets.ModelViewSet):
     - Submitting a report: must be logged in
     - Editing, closing, or deleting a report: only its owner or a superuser
     - Resolving a report into inventory: superuser only
-    - /api/lost-items/mine/: the logged-in user's own open reports
+    - /api/lost-items/mine/: the logged-in user's reports and recovered items
     - /api/lost-items/<id>/close/: owner marks the report as resolved
     """
 
@@ -74,6 +79,11 @@ class LostItemViewSet(viewsets.ModelViewSet):
         # body, so nobody can submit a report as someone else.
         serializer.save(reported_by=self.request.user)
 
+    def get_serializer_class(self):
+        if self.action == "mine":
+            return MyReportSerializer
+        return super().get_serializer_class()
+
     @action(detail=True, methods=["post"])
     def close(self, request, pk=None):
         """Owner closes their report (e.g. they found the item).
@@ -97,7 +107,14 @@ class LostItemViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["get"])
     def mine(self, request):
-        items = self.get_queryset().filter(reported_by=request.user)
+        items = (
+            Item.objects.filter(
+                reported_by=request.user,
+                status__in=["lost", "found"],
+            )
+            .defer("photo")
+            .order_by("-created_at")
+        )
         return Response(self.get_serializer(items, many=True).data)
 
     @action(detail=True, methods=["post"], permission_classes=[IsSuperUser])
@@ -149,6 +166,8 @@ class InventoryViewSet(
         return super().get_permissions()
 
     def get_serializer_class(self):
+        if getattr(self, "action", None) == "create":
+            return FoundItemCreateSerializer
         user = getattr(self.request, "user", None)
         if user is not None and user.is_authenticated and user.is_superuser:
             return StaffItemSerializer
@@ -160,11 +179,18 @@ class InventoryViewSet(
                 {"status": "The Inventory API only accepts found items."}
             )
 
-        serializer.save(
-            inventory_status="available",
-            inventory_date=timezone.localdate(),
-            reported_by=self.request.user,
-        )
+        save_fields = {
+            "inventory_status": "available",
+            "inventory_date": timezone.localdate(),
+        }
+        if serializer.validated_data.get("matched_lost_item") is not None:
+            if not self.request.user.is_superuser:
+                raise PermissionDenied(
+                    "Only staff can match a found item to an existing lost report."
+                )
+            serializer.save(**save_fields)
+        else:
+            serializer.save(reported_by=self.request.user, **save_fields)
 
     @action(detail=True, methods=["get"])
     def photo(self, request, pk=None):
@@ -233,3 +259,57 @@ class ItemCheckoutViewSet(
             ItemCheckoutReceiptSerializer(serializer.instance).data,
             status=201,
         )
+
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
+class PickupAppointmentViewSet(
+    mixins.CreateModelMixin,
+    mixins.ListModelMixin,
+    viewsets.GenericViewSet,
+):
+    queryset = PickupAppointment.objects.all()
+
+    def get_permissions(self):
+        if self.action == "create":
+            return [IsAuthenticated()]
+        return [IsSuperUser()]
+
+    def get_serializer_class(self):
+        if self.action == "create":
+            return PickupAppointmentCreateSerializer
+        return StaffPickupAppointmentSerializer
+
+    def perform_create(self, serializer):
+        item = serializer.validated_data["item"]
+        serializer.save(
+            scheduled_by=self.request.user,
+            item_identifier=str(item.pk),
+            item_title=item.title,
+        )
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        receipt = PickupAppointmentReceiptSerializer(serializer.instance)
+        return Response(receipt.data, status=201)
+
+    @action(detail=True, methods=["post"])
+    def confirm(self, request, pk=None):
+        appointment = self.get_object()
+        self.complete_pickup(appointment)
+        return Response(self.get_serializer(appointment).data)
+
+    @staticmethod
+    def complete_pickup(appointment):
+        if appointment.status == "confirmed":
+            return
+
+        item = appointment.item
+        if item and item.status == "found":
+            item.status = "returned"
+            item.inventory_status = "claimed"
+            item.save(update_fields=["status", "inventory_status"])
+
+        appointment.status = "confirmed"
+        appointment.save(update_fields=["status"])

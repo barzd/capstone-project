@@ -1,8 +1,13 @@
+from datetime import time
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from rest_framework import serializers
-from .models import Item, ItemCheckout
+from zoneinfo import ZoneInfo
+from .models import Item, ItemCheckout, PickupAppointment
 from .photos import move_photo_into, read_photo_upload
+
+PICKUP_LOCATIONS = ("University Police", "Residence Hall Director")
+PICKUP_TIME_ZONE = ZoneInfo("America/New_York")
 
 
 class ItemSerializer(serializers.ModelSerializer):
@@ -89,6 +94,36 @@ class LostItemSerializer(ItemSerializer):
         return super().create(validated_data)
 
 
+class MyReportSerializer(LostItemSerializer):
+    status = serializers.CharField(read_only=True)
+    inventory_status = serializers.CharField(read_only=True)
+
+    class Meta(LostItemSerializer.Meta):
+        fields = [
+            *LostItemSerializer.Meta.fields,
+            "status",
+            "inventory_status",
+        ]
+
+
+class FoundItemCreateSerializer(ItemSerializer):
+    matched_lost_item_id = serializers.PrimaryKeyRelatedField(
+        source="matched_lost_item",
+        queryset=Item.objects.filter(status="lost"),
+        required=False,
+        write_only=True,
+    )
+
+    class Meta(ItemSerializer.Meta):
+        pass
+
+    def create(self, validated_data):
+        matched_lost_item = validated_data.pop("matched_lost_item", None)
+        if matched_lost_item is not None:
+            return self.update(matched_lost_item, validated_data)
+        return super().create(validated_data)
+
+
 class StaffItemSerializer(ItemSerializer):
     """Superuser-only view of an item.
 
@@ -161,4 +196,79 @@ class StaffItemCheckoutSerializer(serializers.ModelSerializer):
             "item_title",
             "name",
             "checked_out_date",
+        ]
+
+
+class PickupAppointmentCreateSerializer(serializers.ModelSerializer):
+    item_id = serializers.PrimaryKeyRelatedField(
+        source="item",
+        queryset=Item.objects.filter(
+            status="found",
+            inventory_status="available",
+        ),
+    )
+    name = serializers.CharField(max_length=150)
+    pickup_location = serializers.ChoiceField(choices=PICKUP_LOCATIONS)
+
+    class Meta:
+        model = PickupAppointment
+        fields = ["item_id", "name", "scheduled_at", "pickup_location"]
+
+    def validate_name(self, name):
+        name = name.strip()
+        if not name:
+            raise serializers.ValidationError("Enter your name.")
+        return name
+
+    def validate_scheduled_at(self, scheduled_at):
+        if scheduled_at <= timezone.now():
+            raise serializers.ValidationError(
+                "Choose a pickup time in the future."
+            )
+        if (
+            scheduled_at.minute % 15 != 0
+            or scheduled_at.second != 0
+            or scheduled_at.microsecond != 0
+        ):
+            raise serializers.ValidationError(
+                "Choose a pickup time in 15-minute increments."
+            )
+        pickup_local_time = scheduled_at.astimezone(PICKUP_TIME_ZONE).time()
+        if not (time(9) <= pickup_local_time.replace(tzinfo=None) <= time(17)):
+            raise serializers.ValidationError(
+                "Choose a pickup time between 9:00 AM and 5:00 PM Eastern Time."
+            )
+        return scheduled_at
+
+    def validate_pickup_location(self, pickup_location):
+        pickup_location = pickup_location.strip()
+        if not pickup_location:
+            raise serializers.ValidationError("Enter a pickup location.")
+        return pickup_location
+
+
+class PickupAppointmentReceiptSerializer(serializers.ModelSerializer):
+    id = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = PickupAppointment
+        fields = ["id", "scheduled_at"]
+
+
+class StaffPickupAppointmentSerializer(serializers.ModelSerializer):
+    id = serializers.CharField(read_only=True)
+    item_id = serializers.CharField(source="item_identifier", read_only=True)
+    email = serializers.EmailField(source="scheduled_by.email", read_only=True)
+
+    class Meta:
+        model = PickupAppointment
+        fields = [
+            "id",
+            "item_id",
+            "item_title",
+            "name",
+            "email",
+            "scheduled_at",
+            "pickup_location",
+            "status",
         ]

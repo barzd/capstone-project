@@ -7,6 +7,8 @@ import FoundItemReport from "./FoundItemReport"
 import LostItemReport from "./LostItemReport"
 import ReportsScreen from "./Reports"
 import ItemCheckout from "./ItemCheckout"
+import PickupAppointmentForm from "./PickupAppointmentForm"
+import type { PickupDraft } from "./pickupAppointments"
 
 const assetPathPrefix = `${import.meta.env.BASE_URL}assets`
 const imgHomeIcon = `${assetPathPrefix}/6c43b.svg`
@@ -50,6 +52,17 @@ const sections: Section[] = [
       { id: "report-list", label: "Report List", icon: imgListFilter },
       { id: "campus-map", label: "Campus Map", icon: imgMapPin },
       { id: "recently-resolved", label: "Recently Resolved", icon: imgHistory },
+    ],
+  },
+  {
+    id: "pickup",
+    title: "PICKUP & RECOVERY",
+    items: [
+      {
+        id: "schedule-pickup",
+        label: "Schedule Pickup",
+        icon: imgPackageCheck,
+      },
     ],
   },
   {
@@ -2295,6 +2308,8 @@ export default function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [username, setUsername] = useState<string | null>(null)
   const [authError, setAuthError] = useState("")
+  const [pickupDraft, setPickupDraft] = useState<PickupDraft | null>(null)
+  const [pickupItemId, setPickupItemId] = useState<string | null>(null)
   const [activeItem, setActiveItem] = useState(() => {
     if (checkoutItemId) return "checkout-item"
     if (returningFromAdmin) return "inventory"
@@ -2465,8 +2480,13 @@ export default function App() {
 
             setUsername(null)
             setIsLoggedIn(false)
+            setPickupDraft(null)
+            setPickupItemId(null)
           }}
-          onSelect={setActiveItem}
+          onSelect={(item) => {
+            if (item === "schedule-pickup") setPickupItemId(null)
+            setActiveItem(item)
+          }}
         />
         <main
           className={`flex min-w-0 flex-1 justify-center ${
@@ -2492,7 +2512,29 @@ export default function App() {
           ) : activeItem === "report-lost" ? (
             <LostItemReport />
           ) : activeItem === "report-list" ? (
-            <ReportsScreen />
+            <ReportsScreen
+              initialType={
+                pickupDraft || pickupItemId ? "found" : "lost"
+              }
+              onPickupScheduled={() => {
+                setPickupDraft(null)
+                setPickupItemId(null)
+              }}
+              onClearPickupItem={() => setPickupItemId(null)}
+              onStartPickup={(itemId) => {
+                setPickupItemId(itemId ?? null)
+                setActiveItem("schedule-pickup")
+              }}
+              pickupDraft={pickupDraft}
+              selectedPickupItemId={pickupItemId}
+            />
+          ) : activeItem === "schedule-pickup" ? (
+            <PickupAppointmentForm
+              onContinue={(draft) => {
+                setPickupDraft(draft)
+                setActiveItem("report-list")
+              }}
+            />
           ) : activeItem === "report-found" ? (
             <FoundItemReport
               onOpenInventory={() => setActiveItem("inventory")}

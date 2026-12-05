@@ -121,3 +121,40 @@ class ItemCheckout(models.Model):
 
     def __str__(self):
         return f"Checkout for {self.item_title} by {self.name}"
+
+
+class PickupAppointment(models.Model):
+    STATUS_CHOICES = [
+        ("scheduled", "Scheduled"),
+        ("confirmed", "Confirmed"),
+    ]
+
+    item = models.ForeignKey(
+        Item,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pickup_appointments",
+    )
+    item_identifier = models.CharField(max_length=100)
+    item_title = models.CharField(max_length=200)
+    scheduled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="pickup_appointments",
+    )
+    name = models.CharField(max_length=150, default="")
+    scheduled_at = models.DateTimeField()
+    pickup_location = models.CharField(max_length=200)
+    status = models.CharField(
+        max_length=10,
+        choices=STATUS_CHOICES,
+        default="scheduled",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["scheduled_at", "created_at"]
+
+    def __str__(self):
+        return f"Pickup for {self.item_title} at {self.scheduled_at}"

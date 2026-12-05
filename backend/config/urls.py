@@ -23,6 +23,7 @@ from items.views import (
     InventoryViewSet,
     ItemCheckoutViewSet,
     LostItemViewSet,
+    PickupAppointmentViewSet,
 )
 from . import password_reset, reset_pages
 
@@ -30,6 +31,11 @@ router = DefaultRouter()
 router.register("lost-items", LostItemViewSet, basename="lost-items")
 router.register("inventory", InventoryViewSet, basename="inventory")
 router.register("checkouts", ItemCheckoutViewSet, basename="checkouts")
+router.register(
+    "pickup-appointments",
+    PickupAppointmentViewSet,
+    basename="pickup-appointments",
+)
 
 urlpatterns = [
     path("inventory-return/", inventory_return, name="inventory-return"),
