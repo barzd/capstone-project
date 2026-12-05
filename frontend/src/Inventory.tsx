@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "./api-base-url"
 import { useEffect, useState } from "react"
 import { ItemPhoto } from "./PhotoField"
 import ItemQRCode from "./ItemQRCode"
@@ -6,12 +7,12 @@ import PickupAppointmentLog from "./PickupAppointmentLog"
 
 const imgPackageCheck = `${import.meta.env.BASE_URL}assets/c05e7.svg`
 
-const inventoryApiUrl = `http://${window.location.hostname}:8000/api/inventory/`
+const inventoryApiUrl = `${API_BASE_URL}/api/inventory/`
 const staffInventoryApiUrl = `${inventoryApiUrl}staff/`
-const lostItemsApiUrl = `http://${window.location.hostname}:8000/api/lost-items/`
+const lostItemsApiUrl = `${API_BASE_URL}/api/lost-items/`
 
 const inventoryReturnPath = `/inventory-return/?origin=${encodeURIComponent(window.location.origin)}`
-const adminLoginUrl = `http://${window.location.hostname}:8000/admin/login/?next=${encodeURIComponent(inventoryReturnPath)}`
+const adminLoginUrl = `${API_BASE_URL}/admin/login/?next=${encodeURIComponent(inventoryReturnPath)}`
 
 type InventoryItem = {
   id: string
@@ -280,10 +281,7 @@ function InventoryScreen() {
 
         if (response.status === 401 || response.status === 403) {
           setNeedsSuperuserLogin(true)
-
-          throw new Error(
-            "Sign in with a Django superuser account. Staff accounts do not have access.",
-          )
+          return
         }
 
         if (!response.ok) {
@@ -311,11 +309,16 @@ function InventoryScreen() {
 
     async function loadLostItems() {
       try {
-        const response = await fetch(lostItemsApiUrl, {
+        const response = await fetch(`${lostItemsApiUrl}staff/`, {
           headers: { Accept: "application/json" },
           credentials: "include",
           signal: controller.signal,
         })
+        if (response.status === 401 || response.status === 403) {
+          setLostItems([])
+          setNeedsSuperuserLogin(true)
+          return
+        }
         if (!response.ok) {
           throw new Error(
             `Could not load lost items (HTTP ${response.status}).`,
@@ -542,6 +545,23 @@ function InventoryScreen() {
     }
   }
 
+  if (isLoading || needsSuperuserLogin) {
+    return (
+      <p className="rounded-3xl border border-[#dce9e3] bg-white p-6 text-sm text-[#334155]" role="status">
+        {needsSuperuserLogin ? (
+          <>
+            Staff inventory requires a Django superuser account.{" "}
+            <a className="font-semibold underline" href={adminLoginUrl}>
+              Sign in to Django admin
+            </a>
+          </>
+        ) : (
+          "Checking access to staff inventory…"
+        )}
+      </p>
+    )
+  }
+
   return (
     <div className="w-full max-w-6xl space-y-6">
       <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#004f3a] via-[#006747] to-[#00a676] p-7 text-white shadow-xl shadow-emerald-950/10 sm:p-9">
@@ -577,7 +597,7 @@ function InventoryScreen() {
             id: "found" as const,
             label: "Found Items",
             count: items.length,
-            isLoading,
+            isLoading: false,
           },
           {
             id: "requests" as const,
@@ -685,14 +705,6 @@ function InventoryScreen() {
           {resolveError && (
             <p className="px-6 pt-5 text-sm text-red-700" role="alert">
               {resolveError}
-              {needsSuperuserLogin && (
-                <>
-                  {" "}
-                  <a className="font-semibold underline" href={adminLoginUrl}>
-                    Sign in to Django admin
-                  </a>
-                </>
-              )}
             </p>
           )}
           {deleteLostItemError && (
@@ -701,14 +713,6 @@ function InventoryScreen() {
               role="alert"
             >
               {deleteLostItemError}
-              {needsSuperuserLogin && (
-                <>
-                  {" "}
-                  <a className="font-semibold underline" href={adminLoginUrl}>
-                    Sign in to Django admin
-                  </a>
-                </>
-              )}
             </p>
           )}
           {lostItemsError ? (
@@ -897,25 +901,11 @@ function InventoryScreen() {
           {error ? (
             <div className="px-6 py-12 text-center" role="alert">
               <p className="font-['Outfit:Bold'] text-xl font-bold text-[#17212b]">
-                {needsSuperuserLogin
-                  ? "Superuser sign-in required"
-                  : "Inventory unavailable"}
+                Inventory unavailable
               </p>
               <p className="mt-2 font-['Figtree:Medium'] text-sm leading-6 font-medium text-[#64748b]">
                 {error}
               </p>
-              {needsSuperuserLogin && (
-                <a
-                  className="mt-5 inline-flex rounded-xl bg-[#006747] px-4 py-2.5 font-['Figtree:SemiBold'] text-sm font-semibold text-white hover:bg-[#004f3a]"
-                  href={adminLoginUrl}
-                >
-                  Sign in to Django admin
-                </a>
-              )}
-            </div>
-          ) : isLoading ? (
-            <div className="px-6 py-16 text-center text-sm font-medium text-[#64748b]">
-              Loading inventory…
             </div>
           ) : items.length === 0 ? (
             <div className="px-6 py-16 text-center">

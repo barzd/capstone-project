@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "./api-base-url"
 import { useEffect, useState, type FormEvent } from "react"
 import PhotoField from "./PhotoField"
 import ChoiceField, {
@@ -12,12 +13,9 @@ import {
   STORAGE_LOCATIONS,
 } from "./reportOptions"
 
-const apiBaseUrl = (
-  import.meta.env.VITE_API_URL ?? `http://${window.location.hostname}:8000`
-).replace(/\/$/, "")
-const inventoryApiUrl = `${apiBaseUrl}/api/inventory/`
-const lostItemsApiUrl = `${apiBaseUrl}/api/lost-items/`
-const csrfApiUrl = `${apiBaseUrl}/api/auth/csrf/`
+const inventoryApiUrl = `${API_BASE_URL}/api/inventory/`
+const lostItemsApiUrl = `${API_BASE_URL}/api/lost-items/`
+const csrfApiUrl = `${API_BASE_URL}/api/auth/csrf/`
 
 type LostItemOption = {
   id: string

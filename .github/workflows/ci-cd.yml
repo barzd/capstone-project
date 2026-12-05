@@ -5,7 +5,7 @@
 #   1. Setup         - check out code, set up Python/Node, confirm secrets exist
 #   2. Dependencies  - install backend (pip) and frontend (npm) packages
 #   3. Test          - run Django tests and build the frontend
-#   4. Deploy        - publish the frontend to GitHub Pages (pushes to main only)
+#   4. Deploy        - deploy Django to Render and upload the frontend to Cloudflare Pages
 #
 # Secrets (Settings > Secrets and variables > Actions):
 #   MONGODB_URI        - MongoDB connection string used by Django
@@ -183,7 +183,23 @@ jobs:
     # Only deploy merged code on main, never pull requests.
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      VITE_API_URL: "https://lostandfound-770.pages.dev"
+      CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
     steps:
+      - name: Check deployment configuration
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          for name in RENDER_DEPLOY_HOOK_URL CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_PAGES_PROJECT; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Configure $name in GitHub Actions secrets or variables."
+              exit 1
+            fi
+          done
+
       - name: Check out code
         uses: actions/checkout@v5
 
@@ -203,9 +219,16 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-      - name: Deploy
+      - name: Trigger Render backend deployment
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
         run: |
-          echo "Deploying FSC Lost & Found (commit ${GITHUB_SHA::7}) from main..."
-          echo "Production build created in frontend/dist:"
-          ls frontend/dist
-          echo "Deployment complete. (Placeholder: hosting will be added in a later sprint.)"
+          curl --fail-with-body --silent --show-error --max-time 30 \
+            --request POST --url-query "ref=$GITHUB_SHA" "$RENDER_DEPLOY_HOOK_URL"
+
+      - name: Upload frontend to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy frontend/dist --project-name=${{ env.CLOUDFLARE_PAGES_PROJECT }} --branch=main --commit-hash=${{ github.sha }}
