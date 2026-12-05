@@ -24,7 +24,7 @@ Help owners find their items quickly through search and smart matching.
 
 - ~~**AI Matching & Search:** As a student, I want the system to suggest possible matching found items, so that I can recover my items faster.~~
 - ~~**Search Filters:** As a student, I want to filter items by category, color, location, and date, so that I can find possible matches more easily.~~
-- **Match Notifications:** As a student, I want to receive a notification when a possible match is found, so that I can check if my item has been turned in.
+- ~~**Match Notifications:** As a student, I want to receive a notification when a possible match is found, so that I can check if my item has been turned in.~~
 
 ## Epic 4: Item Checkout Logging
 Keep a staff-only record of found-item pickups.
