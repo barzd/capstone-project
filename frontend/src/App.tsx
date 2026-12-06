@@ -6,6 +6,7 @@ const CampusMap = lazy(() => import("./CampusMap"))
 import FoundItemReport from "./FoundItemReport"
 import LostItemReport from "./LostItemReport"
 import ReportsScreen from "./Reports"
+import SavedItemsScreen from "./Bookmarks"
 import ItemCheckout from "./ItemCheckout"
 import PickupAppointmentForm from "./PickupAppointmentForm"
 import type { PickupDraft } from "./pickupAppointments"
@@ -2655,6 +2656,10 @@ export default function App() {
           ) : activeItem === "recently-resolved" ? (
             <ResolvedReportsScreen
               onBrowseActiveReports={() => setActiveItem("report-list")}
+            />
+          ) : activeItem === "bookmark-item" ? (
+            <SavedItemsScreen
+              onBrowseReports={() => setActiveItem("report-list")}
             />
           ) : activeItem === "settings" ? (
             <SettingsScreen

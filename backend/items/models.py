@@ -180,3 +180,31 @@ class PickupAppointment(models.Model):
 
     def __str__(self):
         return f"Pickup for {self.item_title} at {self.scheduled_at}"
+
+
+class Bookmark(models.Model):
+    """A report a signed-in user saved to revisit later (Saved Items tab)."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="bookmarks",
+    )
+    item = models.ForeignKey(
+        Item,
+        on_delete=models.CASCADE,
+        related_name="bookmarks",
+    )
+    # The item's status when it was saved, so Saved Items can point out
+    # reports that changed since (e.g. a lost item that was found).
+    saved_status = models.CharField(max_length=10, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "item"], name="unique_bookmark_per_user"),
+        ]
+
+    def __str__(self):
+        return f"{self.user} saved {self.item}"

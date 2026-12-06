@@ -17,6 +17,8 @@ from items import ai
 from items.models import Item, PickupAppointment
 from items.photos import MAX_PHOTO_BYTES, move_photo_into, photo_response
 from items.serializers import (
+    BookmarkSerializer,
+    BookmarkedItemSerializer,
     CheckoutItemInfoSerializer,
     FoundItemCreateSerializer,
     ItemCheckoutCreateSerializer,
@@ -31,6 +33,7 @@ from items.serializers import (
     StaffItemSerializer,
 )
 from items.views import (
+    BookmarkViewSet,
     InventoryViewSet,
     ItemCheckoutViewSet,
     IsOwnerOrSuperUser,
@@ -918,6 +921,85 @@ class RecentlyResolvedTests(SimpleTestCase):
         filter_items.return_value.defer.return_value.order_by.assert_called_once_with(
             "-resolved_at", "-created_at"
         )
+
+
+class BookmarkTests(SimpleTestCase):
+    """Bookmark Item: save reports to revisit later on the Saved Items tab."""
+
+    def test_bookmarks_require_login(self):
+        view = resolve(reverse("bookmarks-list")).func
+        self.assertEqual(view.cls, BookmarkViewSet)
+        self.assertIsInstance(BookmarkViewSet().get_permissions()[0], IsAuthenticated)
+
+    @patch("items.views.Bookmark.objects.filter")
+    def test_users_only_see_their_own_bookmarks(self, filter_bookmarks):
+        user = make_user(7)
+        view = BookmarkViewSet()
+        view.request = Mock(user=user)
+
+        view.get_queryset()
+
+        filter_bookmarks.assert_called_once_with(user=user)
+
+    @patch("items.views.Bookmark.objects.get_or_create")
+    def test_saving_records_the_status_at_save_time(self, get_or_create):
+        user = make_user(7)
+        item = Mock(status="lost")
+        bookmark = Mock()
+        get_or_create.return_value = (bookmark, True)
+        serializer = Mock(validated_data={"item": item})
+        view = BookmarkViewSet()
+        view.get_serializer = Mock(side_effect=[serializer, Mock(data={"id": "b1"})])
+
+        response = view.create(Mock(user=user, data={"item_id": "i1"}))
+
+        get_or_create.assert_called_once_with(
+            user=user, item=item, defaults={"saved_status": "lost"}
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data, {"id": "b1"})
+
+    @patch("items.views.Bookmark.objects.get_or_create")
+    def test_saving_twice_returns_the_existing_bookmark(self, get_or_create):
+        get_or_create.return_value = (Mock(), False)
+        view = BookmarkViewSet()
+        view.get_serializer = Mock(
+            side_effect=[Mock(validated_data={"item": Mock(status="found")}), Mock(data={})]
+        )
+
+        response = view.create(Mock(user=make_user(7), data={}))
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_only_open_reports_can_be_saved(self):
+        where = str(BookmarkSerializer().fields["item_id"].queryset.query.where)
+        self.assertIn("lost", where)
+        self.assertIn("found", where)
+        self.assertNotIn("returned", where)
+
+    def test_status_change_since_saving_is_flagged(self):
+        serializer = BookmarkSerializer()
+        cases = [
+            ("lost", "lost", False),
+            ("lost", "found", True),
+            ("found", "returned", True),
+            ("", "found", False),
+        ]
+        for saved, now, changed in cases:
+            with self.subTest(saved=saved, now=now):
+                bookmark = Mock(saved_status=saved, item=Mock(status=now))
+                self.assertEqual(serializer.get_status_changed(bookmark), changed)
+
+    def test_saved_items_never_include_private_details(self):
+        fields = set(BookmarkedItemSerializer().fields)
+        self.assertNotIn("reported_by", fields)
+        self.assertNotIn("storage_location", fields)
+        self.assertIn("status", fields)
+
+    def test_resolved_saved_items_have_no_photo_url(self):
+        serializer = BookmarkedItemSerializer(context={"request": RequestFactory().get("/")})
+        item = Mock(status="returned", photo_content_type="image/jpeg")
+        self.assertIsNone(serializer.get_photo_url(item))
 
 
 # ---------------------------------------------------------------------------

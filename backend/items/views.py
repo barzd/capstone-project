@@ -11,9 +11,10 @@ from django.utils.decorators import method_decorator
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
 from . import ai
-from .models import Item, ItemCheckout, PickupAppointment
+from .models import Bookmark, Item, ItemCheckout, PickupAppointment
 from .photos import photo_response, read_photo_upload
 from .serializers import (
+    BookmarkSerializer,
     CheckoutItemInfoSerializer,
     FoundItemCreateSerializer,
     ItemCheckoutCreateSerializer,
@@ -391,6 +392,46 @@ class ResolvedItemViewSet(viewsets.GenericViewSet):
             },
             "results": self.get_serializer(queryset[: self.limit], many=True).data,
         })
+
+
+class BookmarkViewSet(
+    mixins.CreateModelMixin,
+    mixins.ListModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
+    """Saved Items: reports the signed-in user bookmarked.
+
+    - GET /api/bookmarks/: your saved items with their current status
+    - POST /api/bookmarks/ {"item_id": ...}: save an open lost or found report
+      (saving one twice just returns the existing bookmark)
+    - DELETE /api/bookmarks/<id>/: remove one of your bookmarks
+    Everyone only ever sees and changes their own bookmarks.
+    """
+
+    serializer_class = BookmarkSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return (
+            Bookmark.objects.filter(user=self.request.user)
+            .select_related("item")
+            .order_by("-created_at")
+        )
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        item = serializer.validated_data["item"]
+        bookmark, created = Bookmark.objects.get_or_create(
+            user=request.user,
+            item=item,
+            defaults={"saved_status": item.status},
+        )
+        return Response(
+            self.get_serializer(bookmark).data,
+            status=201 if created else 200,
+        )
 
 
 class _InventoryPhotoContext:

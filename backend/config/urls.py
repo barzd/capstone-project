@@ -20,6 +20,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from config.views import csrf_token, inventory_return
 from items.views import (
+    BookmarkViewSet,
     InventoryViewSet,
     ItemCheckoutViewSet,
     LostItemViewSet,
@@ -34,6 +35,7 @@ router.register("lost-items", LostItemViewSet, basename="lost-items")
 router.register("inventory", InventoryViewSet, basename="inventory")
 router.register("checkouts", ItemCheckoutViewSet, basename="checkouts")
 router.register("resolved-items", ResolvedItemViewSet, basename="resolved-items")
+router.register("bookmarks", BookmarkViewSet, basename="bookmarks")
 router.register(
     "pickup-appointments",
     PickupAppointmentViewSet,
