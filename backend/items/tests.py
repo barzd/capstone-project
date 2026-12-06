@@ -793,6 +793,50 @@ class ReportManagementTests(SimpleTestCase):
 
 
 
+class ItemRecoveryConfirmationTests(SimpleTestCase):
+    """User story: Item Recovery Confirmation.
+
+    As a student, I want to mark my item as recovered, so that others know it
+    is no longer missing.
+    """
+
+    def test_marking_recovered_closes_the_owners_report(self):
+        item = Mock(status="lost")
+        view = LostItemViewSet()
+        view.get_object = Mock(return_value=item)
+        view.get_serializer = Mock(return_value=Mock(data={"id": "1"}))
+
+        response = view.close(Mock())
+
+        # get_object runs the owner-or-superuser check and only finds open
+        # lost reports, so nobody can mark someone else's item as recovered.
+        view.get_object.assert_called_once_with()
+        self.assertEqual(item.status, "returned")
+        item.save.assert_called_once_with(update_fields=["status"])
+        self.assertEqual(response.data, {"id": "1"})
+
+    def test_only_logged_in_owners_can_mark_recovered(self):
+        view = LostItemViewSet()
+        view.action = "close"
+        permissions = view.get_permissions()
+        self.assertIsInstance(permissions[0], IsAuthenticated)
+        self.assertIsInstance(permissions[1], IsOwnerOrSuperUser)
+
+    @patch("items.views.Item.objects.filter")
+    def test_recovered_items_are_no_longer_listed_as_missing(self, filter_items):
+        # The public Lost Items list only shows open reports...
+        where = str(LostItemViewSet.queryset.query.where)
+        self.assertIn("lost", where)
+        self.assertNotIn("returned", where)
+
+        # ...and My Reports drops recovered ones too.
+        view = LostItemViewSet()
+        view.request = Mock(user=make_user(7))
+        view.get_serializer = Mock(return_value=Mock(data=[]))
+        view.mine(view.request)
+        self.assertNotIn("returned", filter_items.call_args.kwargs["status__in"])
+
+
 # ---------------------------------------------------------------------------
 # LLM feature tests. Claude is always mocked: these never call the real API.
 # ---------------------------------------------------------------------------
