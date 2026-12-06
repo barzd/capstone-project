@@ -1,0 +1,235 @@
+From 3fe9e3a8fc84487c58de6021ff0405ef43bede0f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 6 Dec 2026 09:02:35 -0500
+Subject: [PATCH] Add Item Recovery Confirmation to My Reports
+
+Students can mark an open lost report as recovered from My Reports. This
+uses the existing /api/lost-items/<id>/close/ endpoint, which marks the
+report "returned" so it leaves the public Lost Items list, the staff
+request queue and My Reports.
+
+Also switch MyReports to the shared API_BASE_URL and add tests for the
+story.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_015Nrm2WJ2TKFN2tTcbiw6CJ
+---
+ backend/items/tests.py     | 44 +++++++++++++++++++++++
+ frontend/src/MyReports.tsx | 72 +++++++++++++++++++++++++++++++++-----
+ userstories.md             |  2 +-
+ 3 files changed, 108 insertions(+), 10 deletions(-)
+
+diff --git a/backend/items/tests.py b/backend/items/tests.py
+index e075a5a..aee9490 100644
+--- a/backend/items/tests.py
++++ b/backend/items/tests.py
+@@ -793,6 +793,50 @@ class ReportManagementTests(SimpleTestCase):
+ 
+ 
+ 
++class ItemRecoveryConfirmationTests(SimpleTestCase):
++    """User story: Item Recovery Confirmation.
++
++    As a student, I want to mark my item as recovered, so that others know it
++    is no longer missing.
++    """
++
++    def test_marking_recovered_closes_the_owners_report(self):
++        item = Mock(status="lost")
++        view = LostItemViewSet()
++        view.get_object = Mock(return_value=item)
++        view.get_serializer = Mock(return_value=Mock(data={"id": "1"}))
++
++        response = view.close(Mock())
++
++        # get_object runs the owner-or-superuser check and only finds open
++        # lost reports, so nobody can mark someone else's item as recovered.
++        view.get_object.assert_called_once_with()
++        self.assertEqual(item.status, "returned")
++        item.save.assert_called_once_with(update_fields=["status"])
++        self.assertEqual(response.data, {"id": "1"})
++
++    def test_only_logged_in_owners_can_mark_recovered(self):
++        view = LostItemViewSet()
++        view.action = "close"
++        permissions = view.get_permissions()
++        self.assertIsInstance(permissions[0], IsAuthenticated)
++        self.assertIsInstance(permissions[1], IsOwnerOrSuperUser)
++
++    @patch("items.views.Item.objects.filter")
++    def test_recovered_items_are_no_longer_listed_as_missing(self, filter_items):
++        # The public Lost Items list only shows open reports...
++        where = str(LostItemViewSet.queryset.query.where)
++        self.assertIn("lost", where)
++        self.assertNotIn("returned", where)
++
++        # ...and My Reports drops recovered ones too.
++        view = LostItemViewSet()
++        view.request = Mock(user=make_user(7))
++        view.get_serializer = Mock(return_value=Mock(data=[]))
++        view.mine(view.request)
++        self.assertNotIn("returned", filter_items.call_args.kwargs["status__in"])
++
++
+ # ---------------------------------------------------------------------------
+ # LLM feature tests. Claude is always mocked: these never call the real API.
+ # ---------------------------------------------------------------------------
+diff --git a/frontend/src/MyReports.tsx b/frontend/src/MyReports.tsx
+index f03f160..259be59 100644
+--- a/frontend/src/MyReports.tsx
++++ b/frontend/src/MyReports.tsx
+@@ -1,3 +1,4 @@
++import { API_BASE_URL } from "./api-base-url"
+ import { useEffect, useState, type FormEvent } from "react"
+ import ChoiceField, {
+   LocationDetailsField,
+@@ -14,10 +15,9 @@ import {
+   NOT_SURE_OPTION,
+ } from "./reportOptions"
+ 
+-const apiBaseUrl = (import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000").replace(/\/$/, "")
+-const lostItemsApiUrl = `${apiBaseUrl}/api/lost-items/`
++const lostItemsApiUrl = `${API_BASE_URL}/api/lost-items/`
+ const myReportsApiUrl = `${lostItemsApiUrl}mine/`
+-const csrfApiUrl = `${apiBaseUrl}/api/auth/csrf/`
++const csrfApiUrl = `${API_BASE_URL}/api/auth/csrf/`
+ 
+ const labelClass = "space-y-1.5 text-sm font-semibold text-[#17212b]"
+ const inputClass =
+@@ -252,14 +252,14 @@ function EditReportForm({
+ 
+ /**
+  * The signed-in student's lost reports and recovered items.
+- * User story: Report Management.
++ * User stories: Report Management, Item Recovery Confirmation.
+  */
+ export default function MyReports({
+   onChanged,
+   onCountChange,
+   onSchedulePickup,
+ }: {
+-  /** Called after an edit or delete so other lists can refresh. */
++  /** Called after an edit, delete, or recovery so other lists can refresh. */
+   onChanged: () => void
+   onCountChange: (count: number | null) => void
+   onSchedulePickup: (report: MyReport) => void
+@@ -270,6 +270,8 @@ export default function MyReports({
+   const [editingId, setEditingId] = useState<string | null>(null)
+   const [matchesId, setMatchesId] = useState<string | null>(null)
+   const [deletingId, setDeletingId] = useState<string | null>(null)
++  const [recoveringId, setRecoveringId] = useState<string | null>(null)
++  const isBusy = deletingId !== null || recoveringId !== null
+   const [notice, setNotice] = useState<string | null>(null)
+ 
+   useEffect(() => {
+@@ -341,6 +343,50 @@ export default function MyReports({
+     }
+   }
+ 
++  // User story: Item Recovery Confirmation. Closing the report marks it
++  // "returned", which removes it from the public Lost Items list so other
++  // students know it is no longer missing.
++  async function markRecovered(report: MyReport) {
++    if (
++      !window.confirm(
++        `Mark "${report.title}" as recovered?\n\nYour report will be closed and removed from the public Lost Items list.`,
++      )
++    ) {
++      return
++    }
++    setRecoveringId(report.id)
++    setError(null)
++    setNotice(null)
++    try {
++      const csrfToken = await getCsrfToken()
++      const response = await fetch(
++        `${lostItemsApiUrl}${encodeURIComponent(report.id)}/close/`,
++        {
++          method: "POST",
++          headers: { Accept: "application/json", "X-CSRFToken": csrfToken },
++          credentials: "include",
++        },
++      )
++      if (!response.ok) {
++        throw new Error(await errorMessage(response, "Could not mark the item as recovered"))
++      }
++      const remaining = reports.filter((item) => item.id !== report.id)
++      setReports(remaining)
++      onCountChange(remaining.length)
++      if (matchesId === report.id) setMatchesId(null)
++      setNotice(`Glad you got it back! "${report.title}" is marked as recovered and no longer listed as missing.`)
++      onChanged()
++    } catch (recoverError) {
++      setError(
++        recoverError instanceof Error
++          ? recoverError.message
++          : "Could not mark the item as recovered.",
++      )
++    } finally {
++      setRecoveringId(null)
++    }
++  }
++
+   function saved(updated: MyReport) {
+     setReports((items) => items.map((item) => (item.id === updated.id ? updated : item)))
+     setEditingId(null)
+@@ -358,8 +404,8 @@ export default function MyReports({
+           My Reports
+         </h2>
+         <p className="mt-1 text-sm text-[#64748b]">
+-          Update or delete your lost reports. Schedule a pickup when one is
+-          found and available.
++          Update or delete your lost reports, or mark one as recovered if you
++          got your item back. Schedule a pickup when one is found and available.
+         </p>
+       </div>
+ 
+@@ -420,6 +466,14 @@ export default function MyReports({
+                       )
+                     ) : (
+                       <>
++                        <button
++                          className="rounded-xl bg-[#006747] px-4 py-2 text-sm font-semibold text-white hover:bg-[#00523a] disabled:opacity-50"
++                          disabled={isBusy}
++                          onClick={() => markRecovered(report)}
++                          type="button"
++                        >
++                          {recoveringId === report.id ? "Saving…" : "Mark as recovered"}
++                        </button>
+                         <button
+                           aria-expanded={matchesId === report.id}
+                           className="rounded-xl border border-[#006747] px-4 py-2 text-sm font-semibold text-[#006747] hover:bg-emerald-50 disabled:opacity-50"
+@@ -430,7 +484,7 @@ export default function MyReports({
+                         </button>
+                         <button
+                           className="rounded-xl border border-[#cbd8d2] px-4 py-2 text-sm font-semibold text-[#334155] hover:bg-emerald-50 disabled:opacity-50"
+-                          disabled={deletingId !== null}
++                          disabled={isBusy}
+                           onClick={() => {
+                             setNotice(null)
+                             setEditingId(report.id)
+@@ -441,7 +495,7 @@ export default function MyReports({
+                         </button>
+                         <button
+                           className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+-                          disabled={deletingId !== null}
++                          disabled={isBusy}
+                           onClick={() => deleteReport(report)}
+                           type="button"
+                         >
+diff --git a/userstories.md b/userstories.md
+index 0c1ee5f..a1f13f1 100644
+--- a/userstories.md
++++ b/userstories.md
+@@ -37,7 +37,7 @@ Guide verified owners through getting their item back.
+ 
+ - ~~**Pickup & Recovery:** As a signed-in user, I want to schedule a pickup for my recovered item from My Reports, so that it is selected automatically and I know when and where to retrieve it.~~
+ - **Pickup Directions:** As a verified owner, I want to see directions to the pickup location, so that I know where to collect my item.
+-- **Item Recovery Confirmation:** As a student, I want to mark my item as recovered, so that others know it is no longer missing.
++- ~~**Item Recovery Confirmation:** As a student, I want to mark my item as recovered, so that others know it is no longer missing.~~
+ 
+ ## Epic 6: Staff Tools
+ Give Lost & Found staff what they need to manage items efficiently.
+-- 
+2.43.0
+
