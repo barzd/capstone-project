@@ -1127,44 +1127,99 @@ function HomeScreen({ onSelect }: { onSelect: (id: string) => void }) {
   )
 }
 
-const resolvedReports = [
-  {
-    item: "Black wireless headphones",
-    category: "Electronics",
-    location: "Greenley Library",
-    resolved: "Today",
-    returnedTo: "Verified owner",
-    type: "Found items",
-    color: "bg-emerald-100 text-emerald-700",
-  },
-  {
-    item: "Blue insulated water bottle",
-    category: "Personal item",
-    location: "Campus Center",
-    resolved: "Yesterday",
-    returnedTo: "Verified owner",
+type ResolvedVia = "owner" | "pickup" | "checkout"
+
+type ResolvedItem = {
+  id: string
+  title: string
+  category: string
+  location: string
+  resolvedAt: Date | null
+  resolvedVia: ResolvedVia
+}
+
+type ResolvedStats = { thisWeek: number; last30Days: number; total: number }
+
+const resolvedViaDetails: Record<
+  ResolvedVia,
+  { returnedTo: string; type: "Lost items" | "Found items"; color: string }
+> = {
+  owner: {
+    returnedTo: "Recovered by owner",
     type: "Lost items",
     color: "bg-green-100 text-green-700",
   },
-  {
-    item: "FSC student ID card",
-    category: "Identification",
-    location: "University Police",
-    resolved: "2 days ago",
-    returnedTo: "Student pickup",
+  pickup: {
+    returnedTo: "Picked up from Lost & Found",
+    type: "Found items",
+    color: "bg-emerald-100 text-emerald-700",
+  },
+  checkout: {
+    returnedTo: "Checked out at Lost & Found",
     type: "Found items",
     color: "bg-lime-100 text-lime-700",
   },
-  {
-    item: "Silver key ring",
-    category: "Keys",
-    location: "Nold Athletic Complex",
-    resolved: "5 days ago",
-    returnedTo: "Verified owner",
-    type: "Lost items",
-    color: "bg-emerald-100 text-emerald-800",
-  },
-]
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+
+function parseResolvedItems(payload: unknown): {
+  items: ResolvedItem[]
+  stats: ResolvedStats
+} {
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    !("results" in payload) ||
+    !Array.isArray(payload.results) ||
+    !("stats" in payload) ||
+    typeof payload.stats !== "object" ||
+    payload.stats === null
+  ) {
+    throw new Error("The resolved items API returned an unexpected response.")
+  }
+  const stats = payload.stats as Record<string, unknown>
+  const count = (key: string) =>
+    typeof stats[key] === "number" ? (stats[key] as number) : 0
+
+  const items = payload.results.map((record: unknown): ResolvedItem => {
+    if (typeof record !== "object" || record === null || !("id" in record)) {
+      throw new Error("A resolved item is missing its ID.")
+    }
+    const r = record as Record<string, unknown>
+    const text = (key: string) => (typeof r[key] === "string" ? (r[key] as string) : "")
+    const resolvedAt = text("resolved_at") ? new Date(text("resolved_at")) : null
+    const via = text("resolved_via")
+    return {
+      id: String(r.id),
+      title: text("title") || "Unnamed item",
+      category: text("category"),
+      location: text("location"),
+      resolvedAt: resolvedAt && !Number.isNaN(resolvedAt.getTime()) ? resolvedAt : null,
+      resolvedVia: via === "pickup" || via === "checkout" ? via : "owner",
+    }
+  })
+
+  return {
+    items,
+    stats: {
+      thisWeek: count("this_week"),
+      last30Days: count("last_30_days"),
+      total: count("total"),
+    },
+  }
+}
+
+function formatResolvedWhen(date: Date | null): string {
+  if (!date) return "Earlier"
+  const startOfDay = (d: Date) =>
+    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((startOfDay(new Date()) - startOfDay(date)) / 86_400_000)
+  if (days <= 0) return "Today"
+  if (days === 1) return "Yesterday"
+  if (days < 7) return `${days} days ago`
+  return date.toLocaleDateString()
+}
 
 function ResolvedReportsScreen({
   onBrowseActiveReports,
@@ -1172,11 +1227,50 @@ function ResolvedReportsScreen({
   onBrowseActiveReports: () => void
 }) {
   const [filter, setFilter] = useState("All")
+  const [items, setItems] = useState<ResolvedItem[]>([])
+  const [stats, setStats] = useState<ResolvedStats | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const filters = ["All", "This week", "Lost items", "Found items"]
-  const visibleReports = resolvedReports.filter((report) => {
-    if (filter === "All" || filter === "This week") return true
-    return report.type === filter
+
+  useEffect(() => {
+    const controller = new AbortController()
+    async function load() {
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/resolved-items/`, {
+          headers: { Accept: "application/json" },
+          signal: controller.signal,
+        })
+        if (!response.ok) {
+          throw new Error(`Could not load resolved items (HTTP ${response.status}).`)
+        }
+        const parsed = parseResolvedItems(await response.json())
+        setItems(parsed.items)
+        setStats(parsed.stats)
+      } catch (loadError) {
+        if (loadError instanceof Error && loadError.name === "AbortError") return
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Could not load resolved items.",
+        )
+      } finally {
+        if (!controller.signal.aborted) setIsLoading(false)
+      }
+    }
+    void load()
+    return () => controller.abort()
+  }, [])
+
+  const weekAgo = Date.now() - WEEK_MS
+  const visibleReports = items.filter((item) => {
+    if (filter === "All") return true
+    if (filter === "This week")
+      return item.resolvedAt !== null && item.resolvedAt.getTime() >= weekAgo
+    return resolvedViaDetails[item.resolvedVia].type === filter
   })
+  const statValue = (value: number | undefined) =>
+    isLoading ? "…" : value === undefined ? "—" : String(value)
 
   return (
     <div className="w-full max-w-6xl space-y-6">
@@ -1208,18 +1302,18 @@ function ResolvedReportsScreen({
       <section className="grid gap-4 sm:grid-cols-3">
         {[
           {
-            value: "18",
+            value: statValue(stats?.thisWeek),
             label: "Resolved this week",
-            detail: "6 more than last week",
+            detail: "In the last 7 days",
           },
           {
-            value: "84%",
-            label: "Matched within 48 hours",
-            detail: "Average response time",
+            value: statValue(stats?.last30Days),
+            label: "Resolved this month",
+            detail: "In the last 30 days",
           },
           {
-            value: "126",
-            label: "Returned this semester",
+            value: statValue(stats?.total),
+            label: "Reunited in total",
             detail: "Across all campus locations",
           },
         ].map((stat) => (
@@ -1251,7 +1345,11 @@ function ResolvedReportsScreen({
                 Recently resolved items
               </p>
               <p className="mt-1 font-['Figtree:Medium'] text-sm font-medium text-[#64748b]">
-                Showing {visibleReports.length} completed reports
+                {isLoading
+                  ? "Loading resolved items…"
+                  : `Showing ${visibleReports.length} completed ${
+                      visibleReports.length === 1 ? "report" : "reports"
+                    }`}
               </p>
             </div>
             <div
@@ -1277,43 +1375,58 @@ function ResolvedReportsScreen({
           </div>
         </div>
 
-        <div className="divide-y divide-[#e7eeea]">
-          {visibleReports.map((report) => (
-            <article
-              className="group grid gap-4 p-6 transition-colors hover:bg-[#f7fcf9] sm:grid-cols-[auto_1fr_auto] sm:items-center sm:px-8"
-              key={report.item}
-            >
-              <div
-                className={`flex size-12 items-center justify-center rounded-2xl ${report.color}`}
-              >
-                <img alt="" className="size-5" src={imgPackageCheck} />
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="font-['Figtree:SemiBold'] text-base font-semibold text-[#17212b]">
-                    {report.item}
-                  </p>
-                  <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-['Figtree:SemiBold'] text-[10px] font-semibold text-emerald-700 uppercase">
-                    Resolved
-                  </span>
-                </div>
-                <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 font-['Figtree:Medium'] text-xs font-medium text-[#64748b]">
-                  <span>{report.category}</span>
-                  <span>{report.location}</span>
-                  <span>{report.returnedTo}</span>
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-4 sm:block sm:text-right">
-                <p className="font-['Figtree:SemiBold'] text-sm font-semibold text-[#334155]">
-                  {report.resolved}
-                </p>
-                <p className="mt-1 font-['Figtree:Medium'] text-xs font-medium text-[#94a3b8]">
-                  {report.type}
-                </p>
-              </div>
-            </article>
-          ))}
-        </div>
+        {error ? (
+          <p className="px-6 py-10 text-center text-sm text-red-700" role="alert">
+            {error}
+          </p>
+        ) : isLoading ? null : visibleReports.length === 0 ? (
+          <p className="px-6 py-10 text-center text-sm text-[#64748b]">
+            {items.length === 0
+              ? "No items have been resolved yet. Check back soon!"
+              : "No resolved items match this filter."}
+          </p>
+        ) : (
+          <div className="divide-y divide-[#e7eeea]">
+            {visibleReports.map((report) => {
+              const details = resolvedViaDetails[report.resolvedVia]
+              return (
+                <article
+                  className="group grid gap-4 p-6 transition-colors hover:bg-[#f7fcf9] sm:grid-cols-[auto_1fr_auto] sm:items-center sm:px-8"
+                  key={report.id}
+                >
+                  <div
+                    className={`flex size-12 items-center justify-center rounded-2xl ${details.color}`}
+                  >
+                    <img alt="" className="size-5" src={imgPackageCheck} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-['Figtree:SemiBold'] text-base font-semibold text-[#17212b]">
+                        {report.title}
+                      </p>
+                      <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-['Figtree:SemiBold'] text-[10px] font-semibold text-emerald-700 uppercase">
+                        Resolved
+                      </span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 font-['Figtree:Medium'] text-xs font-medium text-[#64748b]">
+                      {report.category && <span>{report.category}</span>}
+                      {report.location && <span>{report.location}</span>}
+                      <span>{details.returnedTo}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 sm:block sm:text-right">
+                    <p className="font-['Figtree:SemiBold'] text-sm font-semibold text-[#334155]">
+                      {formatResolvedWhen(report.resolvedAt)}
+                    </p>
+                    <p className="mt-1 font-['Figtree:Medium'] text-xs font-medium text-[#94a3b8]">
+                      {details.type}
+                    </p>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        )}
       </section>
 
       <section className="flex flex-col gap-4 rounded-2xl border border-emerald-100 bg-emerald-50 p-6 sm:flex-row sm:items-center sm:justify-between">

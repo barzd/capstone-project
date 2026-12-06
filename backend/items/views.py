@@ -4,6 +4,9 @@ from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.decorators import action, api_view, parser_classes, permission_classes
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
+from datetime import timedelta
+
+from django.db.models import Q
 from django.utils.decorators import method_decorator
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -20,6 +23,7 @@ from .serializers import (
     MyReportSerializer,
     PickupAppointmentCreateSerializer,
     PickupAppointmentReceiptSerializer,
+    ResolvedItemSerializer,
     StaffItemCheckoutSerializer,
     StaffPickupAppointmentSerializer,
     StaffItemSerializer,
@@ -100,7 +104,8 @@ class LostItemViewSet(viewsets.ModelViewSet):
     @staticmethod
     def mark_as_closed(item):
         item.status = "returned"
-        item.save(update_fields=["status"])
+        item.mark_resolved("owner")
+        item.save(update_fields=["status", "resolved_at", "resolved_via"])
 
     @action(detail=True, methods=["get"])
     def photo(self, request, pk=None):
@@ -285,7 +290,8 @@ class ItemCheckoutViewSet(
         serializer.is_valid(raise_exception=True)
         item = serializer.validated_data["item"]
         item.inventory_status = "claimed"
-        item.save(update_fields=["inventory_status"])
+        item.mark_resolved("checkout")
+        item.save(update_fields=["inventory_status", "resolved_at", "resolved_via"])
         serializer.save(
             item_identifier=str(item.pk),
             item_title=item.title,
@@ -344,10 +350,47 @@ class PickupAppointmentViewSet(
         if item and item.status == "found":
             item.status = "returned"
             item.inventory_status = "claimed"
-            item.save(update_fields=["status", "inventory_status"])
+            item.mark_resolved("pickup")
+            item.save(
+                update_fields=["status", "inventory_status", "resolved_at", "resolved_via"]
+            )
 
         appointment.status = "confirmed"
         appointment.save(update_fields=["status"])
+
+
+class ResolvedItemViewSet(viewsets.GenericViewSet):
+    """Recently Resolved: items that made it back to their owners.
+
+    Public, like the Lost Items and Inventory lists. An item counts as resolved
+    when its owner marked the lost report recovered, a pickup was confirmed, or
+    it was checked out with the QR form.
+    """
+
+    permission_classes = [AllowAny]
+    serializer_class = ResolvedItemSerializer
+    limit = 50
+
+    def get_queryset(self):
+        return (
+            Item.objects.filter(
+                Q(status="returned") | Q(status="found", inventory_status="claimed")
+            )
+            .defer("photo")
+            .order_by("-resolved_at", "-created_at")
+        )
+
+    def list(self, request):
+        queryset = self.get_queryset()
+        now = timezone.now()
+        return Response({
+            "stats": {
+                "this_week": queryset.filter(resolved_at__gte=now - timedelta(days=7)).count(),
+                "last_30_days": queryset.filter(resolved_at__gte=now - timedelta(days=30)).count(),
+                "total": queryset.count(),
+            },
+            "results": self.get_serializer(queryset[: self.limit], many=True).data,
+        })
 
 
 class _InventoryPhotoContext:

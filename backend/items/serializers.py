@@ -272,3 +272,29 @@ class StaffPickupAppointmentSerializer(serializers.ModelSerializer):
             "pickup_location",
             "status",
         ]
+
+
+class ResolvedItemSerializer(serializers.ModelSerializer):
+    """Public view of a resolved item for the Recently Resolved tab.
+
+    Privacy: only what the public Lost Items and Inventory lists already show,
+    minus the description (which can hold identifying details). Never who
+    reported or collected the item.
+    """
+
+    id = serializers.CharField(read_only=True)
+    resolved_via = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Item
+        fields = ["id", "title", "category", "location", "date", "resolved_at", "resolved_via"]
+
+    def get_resolved_via(self, item):
+        if item.resolved_via:
+            return item.resolved_via
+        # Items resolved before resolved_via existed: work it out from status.
+        if item.status == "found":
+            return "checkout"
+        if item.inventory_status == "claimed":
+            return "pickup"
+        return "owner"

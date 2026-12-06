@@ -1,11 +1,19 @@
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class Item(models.Model):
     STATUS_CHOICES = [
         ("lost", "Lost"), ("found", "Found"), ("returned", "Returned"),
+    ]
+
+    # How an item got back to its owner (shown on Recently Resolved).
+    RESOLVED_VIA_CHOICES = [
+        ("owner", "Owner marked it recovered"),
+        ("pickup", "Picked up from Lost & Found"),
+        ("checkout", "Checked out at Lost & Found"),
     ]
 
     INVENTORY_STATUS_CHOICES = [
@@ -37,6 +45,15 @@ class Item(models.Model):
         blank=True,
     )
 
+    # When and how the item was resolved. Set by mark_resolved(); empty for
+    # open items and for items resolved before these fields existed.
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_via = models.CharField(
+        max_length=20,
+        choices=RESOLVED_VIA_CHOICES,
+        blank=True,
+    )
+
     # Who submitted the report. Set by the server from the logged-in user and
     # never returned by the public APIs (see serializers.py), so students'
     # personal details stay private. Only superusers can see it.
@@ -59,6 +76,11 @@ class Item(models.Model):
 
     def __str__(self):
         return self.title
+
+    def mark_resolved(self, via):
+        """Record that the item is back with its owner. Caller saves."""
+        self.resolved_at = timezone.now()
+        self.resolved_via = via
 
 
 class ItemClaim(models.Model):
