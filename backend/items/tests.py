@@ -305,6 +305,36 @@ class ItemCheckoutViewSetTests(SimpleTestCase):
 
 
 class PickupAppointmentTests(SimpleTestCase):
+    @patch.object(PickupAppointmentViewSet, "get_queryset")
+    def test_pickup_updates_are_private_to_the_account(self, get_queryset):
+        url = reverse("pickup-appointments-mine")
+        view = resolve(url).func
+        factory = APIRequestFactory()
+        self.assertIn(view(factory.get(url)).status_code, (401, 403))
+        get_queryset.assert_not_called()
+
+        user = Mock(is_authenticated=True)
+        request = factory.get(url)
+        force_authenticate(request, user=user)
+        appointments = get_queryset.return_value
+        appointments.filter.return_value.order_by.return_value = [
+            PickupAppointment(
+                item_title="Water bottle",
+                name="Private pickup name",
+                pickup_location="University Police",
+                scheduled_at=datetime(2026, 11, 4, 15, tzinfo=dt_timezone.utc),
+                status="confirmed",
+            )
+        ]
+
+        response = view(request)
+
+        appointments.filter.assert_called_once_with(scheduled_by=user)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data[0]["status"], "confirmed")
+        self.assertNotIn("name", response.data[0])
+        self.assertNotIn("email", response.data[0])
+
     def test_booking_requires_authentication_and_staff_list_requires_superuser(self):
         create_view = PickupAppointmentViewSet()
         create_view.action = "create"

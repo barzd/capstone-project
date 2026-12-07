@@ -24,6 +24,7 @@ from .serializers import (
     MyReportSerializer,
     PickupAppointmentCreateSerializer,
     PickupAppointmentReceiptSerializer,
+    PickupUpdateSerializer,
     ResolvedItemSerializer,
     StaffItemCheckoutSerializer,
     StaffPickupAppointmentSerializer,
@@ -312,7 +313,7 @@ class PickupAppointmentViewSet(
     queryset = PickupAppointment.objects.all()
 
     def get_permissions(self):
-        if self.action == "create":
+        if self.action in ("create", "mine"):
             return [IsAuthenticated()]
         return [IsSuperUser()]
 
@@ -335,6 +336,13 @@ class PickupAppointmentViewSet(
         self.perform_create(serializer)
         receipt = PickupAppointmentReceiptSerializer(serializer.instance)
         return Response(receipt.data, status=201)
+
+    @action(detail=False, methods=["get"])
+    def mine(self, request):
+        appointments = self.get_queryset().filter(
+            scheduled_by=request.user
+        ).order_by("-created_at")
+        return Response(PickupUpdateSerializer(appointments, many=True).data)
 
     @action(detail=True, methods=["post"])
     def confirm(self, request, pk=None):

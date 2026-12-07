@@ -5,6 +5,8 @@ import { campusLocations } from "./campus-building-labels"
 const CampusMap = lazy(() => import("./CampusMap"))
 import FoundItemReport from "./FoundItemReport"
 import LostItemReport from "./LostItemReport"
+import LostAndFoundGuide from "./LostAndFoundGuide"
+import Notifications from "./Notifications"
 import ReportsScreen from "./Reports"
 import SavedItemsScreen from "./Bookmarks"
 import ItemCheckout from "./ItemCheckout"
@@ -74,7 +76,6 @@ const sections: Section[] = [
         id: "notifications",
         label: "Notifications",
         icon: imgBellRing,
-        badge: 0,
       },
       { id: "bookmark-item", label: "Bookmark Item", icon: imgBookmark },
       {
@@ -276,38 +277,6 @@ const pageContent: Record<string, PageContent> = {
     panelLabel: "Recent returns",
     panelTitle: "A few happy endings from this week",
   },
-  notifications: {
-    title: "Your Notifications",
-    eyebrow: "Stay informed",
-    description:
-      "Keep up with possible matches, report updates, staff messages, and reminders about saved items.",
-    icon: imgBellRing,
-    gradient: "from-[#006747] to-[#65a30d]",
-    tint: "bg-lime-50 border-lime-100",
-    stats: [
-      { value: "0", label: "Unread alerts" },
-      { value: "3", label: "Updates this week" },
-      { value: "On", label: "Match notifications" },
-    ],
-    highlights: [
-      {
-        title: "Potential matches",
-        description: "Get an alert when report details look similar.",
-      },
-      {
-        title: "Status updates",
-        description: "Follow every change to your submitted reports.",
-      },
-      {
-        title: "Pickup reminders",
-        description: "Never miss a collection window or staff response.",
-      },
-    ],
-    action: "Manage notification settings",
-    panelLabel: "You're all caught up",
-    panelTitle: "Choose which updates reach you",
-    panelStyle: "compact",
-  },
   "bookmark-item": {
     title: "Saved Items",
     eyebrow: "Your collection",
@@ -371,72 +340,6 @@ const pageContent: Record<string, PageContent> = {
     panelLabel: "Need a hand?",
     panelTitle: "The campus team is ready to help",
     panelStyle: "compact",
-  },
-  "how-it-works": {
-    title: "How It Works",
-    eyebrow: "Three simple steps",
-    description:
-      "FSC Lost & Found brings reports, potential matches, and safe item returns into one clear process.",
-    icon: imgCircleHelp,
-    gradient: "from-[#004f3a] to-[#059669]",
-    tint: "bg-green-50 border-green-100",
-    stats: [
-      { value: "1", label: "Create a report" },
-      { value: "2", label: "Review matches" },
-      { value: "3", label: "Arrange a return" },
-    ],
-    highlights: [
-      {
-        title: "Report",
-        description:
-          "Share useful details while keeping identifying information private.",
-      },
-      {
-        title: "Match",
-        description:
-          "Compare reports and verify ownership through secure questions.",
-      },
-      {
-        title: "Reunite",
-        description: "Complete the handoff at an approved campus location.",
-      },
-    ],
-    action: "Read the full guide",
-    panelLabel: "The process",
-    panelTitle: "From report to reunion",
-  },
-  "rules-safety": {
-    title: "Rules & Safety",
-    eyebrow: "Safe returns first",
-    description:
-      "Follow these campus guidelines to protect your privacy, verify ownership, and complete every item handoff safely.",
-    icon: imgCircleX,
-    gradient: "from-[#003f2d] to-[#15803d]",
-    tint: "bg-emerald-50 border-emerald-100",
-    stats: [
-      { value: "Never", label: "Share passwords" },
-      { value: "Always", label: "Verify ownership" },
-      { value: "Use", label: "Official locations" },
-    ],
-    highlights: [
-      {
-        title: "Protect personal details",
-        description:
-          "Do not post IDs, addresses, passwords, or financial information.",
-      },
-      {
-        title: "Use campus handoffs",
-        description: "Meet at a staffed Lost & Found location—not off campus.",
-      },
-      {
-        title: "Report concerns",
-        description:
-          "Contact University Police for suspicious or hazardous items.",
-      },
-    ],
-    action: "View all safety guidelines",
-    panelLabel: "Important guidelines",
-    panelTitle: "Keep every exchange safe",
   },
 }
 
@@ -2424,6 +2327,11 @@ export default function App() {
   const [authError, setAuthError] = useState("")
   const [pickupDraft, setPickupDraft] = useState<PickupDraft | null>(null)
   const [pickupItemId, setPickupItemId] = useState<string | null>(null)
+
+  function selectPage(page: string) {
+    if (page === "schedule-pickup") setPickupItemId(null)
+    setActiveItem(page)
+  }
   const [activeItem, setActiveItem] = useState(() => {
     if (checkoutItemId) return "checkout-item"
     if (returningFromAdmin) return "inventory"
@@ -2597,10 +2505,7 @@ export default function App() {
             setPickupDraft(null)
             setPickupItemId(null)
           }}
-          onSelect={(item) => {
-            if (item === "schedule-pickup") setPickupItemId(null)
-            setActiveItem(item)
-          }}
+          onSelect={selectPage}
         />
         <main
           className={`flex min-w-0 flex-1 justify-center ${
@@ -2661,6 +2566,10 @@ export default function App() {
             <SavedItemsScreen
               onBrowseReports={() => setActiveItem("report-list")}
             />
+          ) : activeItem === "notifications" ? (
+            <Notifications onSchedule={() => selectPage("schedule-pickup")} />
+          ) : activeItem === "how-it-works" || activeItem === "rules-safety" ? (
+            <LostAndFoundGuide page={activeItem} onSelect={selectPage} />
           ) : activeItem === "settings" ? (
             <SettingsScreen
               darkMode={darkMode}
