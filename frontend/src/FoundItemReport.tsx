@@ -76,6 +76,16 @@ function parseLostItems(payload: unknown): LostItemOption[] {
   })
 }
 
+const describePhotoApiUrl = `${API_BASE_URL}/api/ai/describe-photo/`
+
+// What Claude suggests from the photo (user story: Item Descriptions).
+type Suggestion = {
+  title: string
+  category: string
+  color: string
+  description: string
+}
+
 // Reports are linked to the logged-in user, so requests must carry the Django
 // session cookie plus a CSRF token (the same pattern the login screen uses).
 async function getCsrfToken(): Promise<string> {
@@ -120,6 +130,51 @@ function FoundItemReport({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [submittedItemId, setSubmittedItemId] = useState<string | null>(null)
+  // Changing suggestionKey re-creates the four suggested fields with the
+  // AI's values, without clearing the photo, location, or date.
+  const [suggestion, setSuggestion] = useState<Suggestion | null>(null)
+  const [suggestionKey, setSuggestionKey] = useState(0)
+  const [isDescribing, setIsDescribing] = useState(false)
+  const [aiMessage, setAiMessage] = useState<string | null>(null)
+
+  async function fillFromPhoto() {
+    if (!photo) return
+    setIsDescribing(true)
+    setAiMessage(null)
+    const body = new FormData()
+    body.append("photo", photo, "photo.jpg")
+    try {
+      const csrfToken = await getCsrfToken()
+      const response = await fetch(describePhotoApiUrl, {
+        method: "POST",
+        headers: { Accept: "application/json", "X-CSRFToken": csrfToken },
+        credentials: "include",
+        body,
+      })
+      if (response.status === 401 || response.status === 403) {
+        throw new Error("Please sign in again to use AI suggestions.")
+      }
+      const payload: unknown = await response.json().catch(() => null)
+      if (!response.ok) throw new Error(getErrorMessage(payload, response.status))
+      const r = (payload ?? {}) as Record<string, unknown>
+      setSuggestion({
+        title: typeof r.title === "string" ? r.title : "",
+        category: typeof r.category === "string" ? r.category : "",
+        color: typeof r.color === "string" ? r.color : "",
+        description: typeof r.description === "string" ? r.description : "",
+      })
+      setSuggestionKey((key) => key + 1)
+      setAiMessage("AI filled in the name, category, color, and description. Please check them before submitting.")
+    } catch (describeError) {
+      // Fallback: nothing in the form is changed; staff fill it in by hand.
+      const reason =
+        describeError instanceof Error ? describeError.message : "Could not get AI suggestions."
+      setAiMessage(`${reason} You can still fill in the details yourself.`)
+    } finally {
+      setIsDescribing(false)
+    }
+  }
+
   const [lostItems, setLostItems] = useState<LostItemOption[]>([])
   const [isLoadingLostItems, setIsLoadingLostItems] = useState(true)
   const [lostItemsError, setLostItemsError] = useState<string | null>(null)
@@ -235,6 +290,8 @@ function FoundItemReport({
       setSelectedLostItemId("")
       setFormKey((key) => key + 1)
       setPhoto(null)
+      setSuggestion(null)
+      setAiMessage(null)
     } catch (submitError) {
       setError(
         submitError instanceof Error
@@ -296,7 +353,8 @@ function FoundItemReport({
             <input
               autoComplete="off"
               className="w-full rounded-xl border border-[#cbd8d2] px-3 py-2.5 font-normal outline-none focus:border-[#006747] focus:ring-2 focus:ring-[#006747]/15"
-              defaultValue={selectedLostItem?.title ?? ""}
+              defaultValue={suggestion?.title ?? selectedLostItem?.title ?? ""}
+              key={`title-${suggestionKey}`}
               maxLength={200}
               name="title"
               placeholder="e.g. Water bottle"
@@ -304,20 +362,22 @@ function FoundItemReport({
             />
           </label>
           <ChoiceField
+            key={`category-${suggestionKey}`}
             label="Category"
             name="category"
             options={ITEM_CATEGORIES}
-            defaultValue={selectedLostItem?.category}
+            defaultValue={suggestion?.category ?? selectedLostItem?.category}
             otherLabel="Specify category"
             otherPlaceholder="Enter a category"
             placeholder="Select a category"
             required
           />
           <ChoiceField
+            key={`color-${suggestionKey}`}
             label="Color"
             name="color"
             options={ITEM_COLORS}
-            defaultValue={selectedLostItem?.color}
+            defaultValue={suggestion?.color ?? selectedLostItem?.color}
             otherLabel="Specify color"
             otherMaxLength={50}
             otherPlaceholder="e.g. Navy and white"
@@ -377,6 +437,8 @@ function FoundItemReport({
                     setError(null)
                     setSubmittedItemId(null)
                     setPhoto(null)
+                    setSuggestion(null)
+                    setAiMessage(null)
                   }
                 }
                 value={selectedLostItemId}
@@ -403,13 +465,32 @@ function FoundItemReport({
           Description
           <textarea
             className="min-h-28 w-full rounded-xl border border-[#cbd8d2] px-3 py-2.5 font-normal outline-none focus:border-[#006747] focus:ring-2 focus:ring-[#006747]/15"
-            defaultValue={selectedLostItem?.description ?? ""}
+            defaultValue={suggestion?.description ?? selectedLostItem?.description ?? ""}
+            key={`description-${suggestionKey}`}
             name="description"
             placeholder="Add helpful identifying details"
           />
         </label>
 
         <PhotoField disabled={isSubmitting} onChange={setPhoto} />
+
+        {photo && (
+          <div className="space-y-2">
+            <button
+              className="rounded-xl border border-[#006747] px-4 py-2.5 text-sm font-semibold text-[#006747] hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={isDescribing || isSubmitting}
+              onClick={fillFromPhoto}
+              type="button"
+            >
+              {isDescribing ? "Looking at the photo…" : "✨ Fill in details from photo"}
+            </button>
+            {aiMessage && (
+              <p className="text-sm text-[#334155]" role="status">
+                {aiMessage}
+              </p>
+            )}
+          </div>
+        )}
 
         {error && (
           <p

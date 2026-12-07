@@ -22,14 +22,14 @@ Let users report lost and found items with enough detail to identify them.
 ## Epic 3: Search & Matching
 Help owners find their items quickly through search and smart matching.
 
-- **AI Matching & Search:** As a student, I want the system to suggest possible matching found items, so that I can recover my items faster.
+- ~~**AI Matching & Search:** As a student, I want the system to suggest possible matching found items, so that I can recover my items faster.~~
 - ~~**Search Filters:** As a student, I want to filter items by category, color, location, and date, so that I can find possible matches more easily.~~
-- **Match Notifications:** As a student, I want to receive a notification when a possible match is found, so that I can check if my item has been turned in.
+- ~~**Match Notifications:** As a student, I want to receive a notification when a possible match is found, so that I can check if my item has been turned in.~~
 
 ## Epic 4: Item Checkout Logging
 Keep a staff-only record of found-item pickups.
 
-- **QR Checkout Form:** As a student checking out an item, I want to scan its QR code and enter my name and checkout date, so my pickup is recorded.
+- ~~**QR Checkout Form:** As a student checking out an item, I want to scan its QR code and enter my name and checkout date, so my pickup is recorded.~~
 - **Staff Checkout Log:** As campus staff, I want to view the student's name, checkout date, and item name, so I can keep a record of pickups.
 
 ## Epic 5: Pickup & Recovery
@@ -37,13 +37,13 @@ Guide verified owners through getting their item back.
 
 - ~~**Pickup & Recovery:** As a signed-in user, I want to schedule a pickup for my recovered item from My Reports, so that it is selected automatically and I know when and where to retrieve it.~~
 - **Pickup Directions:** As a verified owner, I want to see directions to the pickup location, so that I know where to collect my item.
-- **Item Recovery Confirmation:** As a student, I want to mark my item as recovered, so that others know it is no longer missing.
+- ~~**Item Recovery Confirmation:** As a student, I want to mark my item as recovered, so that others know it is no longer missing.~~
 
 ## Epic 6: Staff Tools
 Give Lost & Found staff what they need to manage items efficiently.
 
 - ~~**Staff Dashboard:** As a staff member, I want to view and manage lost item reports and claims, so that I can keep the lost and found system organized.~~
-- **Item Descriptions:** As a staff member, I want the system to suggest item descriptions and categories, so that I can add found items faster.
+- ~~**Item Descriptions:** As a staff member, I want the system to suggest item descriptions and categories, so that I can add found items faster.~~
 
 ## Epic 7: Interactive Campus Map
 Help students easily locate lost and found items across campus.

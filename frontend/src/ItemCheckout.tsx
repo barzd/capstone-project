@@ -27,8 +27,9 @@ function parseItem(payload: unknown): CheckoutItem {
     throw new Error("The server returned an invalid item.")
   }
 
+  const fields: Record<string, unknown> = payload
   const text = (key: string) => {
-    const value = key in payload ? payload[key] : ""
+    const value = fields[key]
     return typeof value === "string" ? value : ""
   }
 

@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "./api-base-url"
 import { useEffect, useState, type FormEvent } from "react"
 import ChoiceField, {
   LocationDetailsField,
@@ -6,6 +7,7 @@ import ChoiceField, {
   splitLocation,
 } from "./ChoiceField"
 import PhotoField, { ItemPhoto } from "./PhotoField"
+import AIMatches from "./AIMatches"
 import {
   CAMPUS_LOCATIONS,
   ITEM_CATEGORIES,
@@ -13,10 +15,9 @@ import {
   NOT_SURE_OPTION,
 } from "./reportOptions"
 
-const apiBaseUrl = (import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000").replace(/\/$/, "")
-const lostItemsApiUrl = `${apiBaseUrl}/api/lost-items/`
+const lostItemsApiUrl = `${API_BASE_URL}/api/lost-items/`
 const myReportsApiUrl = `${lostItemsApiUrl}mine/`
-const csrfApiUrl = `${apiBaseUrl}/api/auth/csrf/`
+const csrfApiUrl = `${API_BASE_URL}/api/auth/csrf/`
 
 const labelClass = "space-y-1.5 text-sm font-semibold text-[#17212b]"
 const inputClass =
@@ -251,14 +252,14 @@ function EditReportForm({
 
 /**
  * The signed-in student's lost reports and recovered items.
- * User story: Report Management.
+ * User stories: Report Management, Item Recovery Confirmation.
  */
 export default function MyReports({
   onChanged,
   onCountChange,
   onSchedulePickup,
 }: {
-  /** Called after an edit or delete so other lists can refresh. */
+  /** Called after an edit, delete, or recovery so other lists can refresh. */
   onChanged: () => void
   onCountChange: (count: number | null) => void
   onSchedulePickup: (report: MyReport) => void
@@ -267,7 +268,10 @@ export default function MyReports({
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [matchesId, setMatchesId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [recoveringId, setRecoveringId] = useState<string | null>(null)
+  const isBusy = deletingId !== null || recoveringId !== null
   const [notice, setNotice] = useState<string | null>(null)
 
   useEffect(() => {
@@ -339,6 +343,50 @@ export default function MyReports({
     }
   }
 
+  // User story: Item Recovery Confirmation. Closing the report marks it
+  // "returned", which removes it from the public Lost Items list so other
+  // students know it is no longer missing.
+  async function markRecovered(report: MyReport) {
+    if (
+      !window.confirm(
+        `Mark "${report.title}" as recovered?\n\nYour report will be closed and removed from the public Lost Items list.`,
+      )
+    ) {
+      return
+    }
+    setRecoveringId(report.id)
+    setError(null)
+    setNotice(null)
+    try {
+      const csrfToken = await getCsrfToken()
+      const response = await fetch(
+        `${lostItemsApiUrl}${encodeURIComponent(report.id)}/close/`,
+        {
+          method: "POST",
+          headers: { Accept: "application/json", "X-CSRFToken": csrfToken },
+          credentials: "include",
+        },
+      )
+      if (!response.ok) {
+        throw new Error(await errorMessage(response, "Could not mark the item as recovered"))
+      }
+      const remaining = reports.filter((item) => item.id !== report.id)
+      setReports(remaining)
+      onCountChange(remaining.length)
+      if (matchesId === report.id) setMatchesId(null)
+      setNotice(`Glad you got it back! "${report.title}" is marked as recovered and no longer listed as missing.`)
+      onChanged()
+    } catch (recoverError) {
+      setError(
+        recoverError instanceof Error
+          ? recoverError.message
+          : "Could not mark the item as recovered.",
+      )
+    } finally {
+      setRecoveringId(null)
+    }
+  }
+
   function saved(updated: MyReport) {
     setReports((items) => items.map((item) => (item.id === updated.id ? updated : item)))
     setEditingId(null)
@@ -356,8 +404,8 @@ export default function MyReports({
           My Reports
         </h2>
         <p className="mt-1 text-sm text-[#64748b]">
-          Update or delete your lost reports. Schedule a pickup when one is
-          found and available.
+          Update or delete your lost reports, or mark one as recovered if you
+          got your item back. Schedule a pickup when one is found and available.
         </p>
       </div>
 
@@ -401,7 +449,7 @@ export default function MyReports({
                   </div>
                 </div>
                 {editingId !== report.id && (
-                  <div className="flex shrink-0 gap-2">
+                  <div className="flex shrink-0 flex-wrap gap-2">
                     {report.status === "found" ? (
                       report.inventory_status === "available" ? (
                         <button
@@ -419,8 +467,24 @@ export default function MyReports({
                     ) : (
                       <>
                         <button
+                          className="rounded-xl bg-[#006747] px-4 py-2 text-sm font-semibold text-white hover:bg-[#00523a] disabled:opacity-50"
+                          disabled={isBusy}
+                          onClick={() => markRecovered(report)}
+                          type="button"
+                        >
+                          {recoveringId === report.id ? "Saving…" : "Mark as recovered"}
+                        </button>
+                        <button
+                          aria-expanded={matchesId === report.id}
+                          className="rounded-xl border border-[#006747] px-4 py-2 text-sm font-semibold text-[#006747] hover:bg-emerald-50 disabled:opacity-50"
+                          onClick={() => setMatchesId(matchesId === report.id ? null : report.id)}
+                          type="button"
+                        >
+                          {matchesId === report.id ? "Hide matches" : "✨ Find matches"}
+                        </button>
+                        <button
                           className="rounded-xl border border-[#cbd8d2] px-4 py-2 text-sm font-semibold text-[#334155] hover:bg-emerald-50 disabled:opacity-50"
-                          disabled={deletingId !== null}
+                          disabled={isBusy}
                           onClick={() => {
                             setNotice(null)
                             setEditingId(report.id)
@@ -431,7 +495,7 @@ export default function MyReports({
                         </button>
                         <button
                           className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
-                          disabled={deletingId !== null}
+                          disabled={isBusy}
                           onClick={() => deleteReport(report)}
                           type="button"
                         >
@@ -442,6 +506,9 @@ export default function MyReports({
                   </div>
                 )}
               </div>
+              {report.status === "lost" && matchesId === report.id && editingId !== report.id && (
+                <AIMatches reportId={report.id} />
+              )}
               {editingId === report.id && (
                 <EditReportForm
                   onCancel={() => setEditingId(null)}
