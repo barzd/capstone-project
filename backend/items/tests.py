@@ -1159,6 +1159,31 @@ class AIFallbackTests(SimpleTestCase):
     def test_api_error_uses_fallback(self):
         self.assert_fallback_used(failing_claude(RuntimeError("500 Internal Server Error")))
 
+    def test_fallback_compares_description_and_date(self):
+        lost = fake_item(
+            "lost", "Water bottle", category="Water Bottles",
+            description="Mountain sticker on lid", item_date=date(2026, 11, 5),
+            location="Not sure",
+        )
+        found = fake_item(
+            "found", "Flask", category="Water Bottles",
+            description="Lid has a mountain sticker", item_date=date(2026, 11, 6),
+            color="Blue", location="Lupton Hall",
+        )
+        found_before_loss = fake_item(
+            "older", "Flask", category="Water Bottles",
+            description=found.description, item_date=date(2026, 11, 4),
+        )
+
+        matches, source = ai.suggest_matches(
+            lost, [found, found_before_loss], client=failing_claude(TimeoutError())
+        )
+
+        self.assertEqual(source, "fallback")
+        self.assertEqual([match["id"] for match in matches], ["found"])
+        self.assertIn("similar description", matches[0]["reason"])
+        self.assertIn("found within three days", matches[0]["reason"])
+
     def test_timeout_uses_fallback(self):
         self.assert_fallback_used(failing_claude(TimeoutError("Request timed out")))
 

@@ -1,6 +1,7 @@
 import { API_BASE_URL } from "./api-base-url"
 import { useState, type FormEvent } from "react"
 import PhotoField from "./PhotoField"
+import AIMatches from "./AIMatches"
 import ChoiceField, {
   LocationDetailsField,
   readChoice,
@@ -161,6 +162,8 @@ export default function LostItemReport({
           </p>
         </section>
       )}
+
+      {submittedItemId && <AIMatches key={submittedItemId} reportId={submittedItemId} />}
 
       <form
         className="space-y-5 rounded-3xl border border-[#dce9e3] bg-white p-6 shadow-sm sm:p-8"

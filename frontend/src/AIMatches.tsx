@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react"
 import { ItemPhoto } from "./PhotoField"
+import { API_BASE_URL } from "./api-base-url"
 
 // User story: AI Matching & Search (Epic 3).
 // Asks the backend, which asks Claude, for found items that may match one of
 // the student's lost reports. The API key stays on the server.
-
-const apiBaseUrl = (import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000").replace(/\/$/, "")
 
 type Match = {
   id: string
@@ -52,13 +51,14 @@ export default function AIMatches({ reportId }: { reportId: string }) {
   // "fallback" means the AI was unavailable and basic matching was used.
   const [source, setSource] = useState<string>("ai")
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
     async function load() {
       try {
         const response = await fetch(
-          `${apiBaseUrl}/api/lost-items/${encodeURIComponent(reportId)}/matches/`,
+          `${API_BASE_URL}/api/lost-items/${encodeURIComponent(reportId)}/matches/`,
           {
             headers: { Accept: "application/json" },
             credentials: "include",
@@ -84,25 +84,34 @@ export default function AIMatches({ reportId }: { reportId: string }) {
     }
     void load()
     return () => controller.abort()
-  }, [reportId])
+  }, [reportId, attempt])
 
   return (
     <div className="mt-4 rounded-2xl border border-[#dce9e3] bg-[#f8faf9] p-5">
       <p className="text-xs font-bold tracking-[0.14em] text-[#006747] uppercase">
-        AI suggested matches
+        Potential matches
       </p>
 
       {source === "fallback" && matches !== null && (
         <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
-          AI matching is unavailable right now, so these are basic matches by
-          category, color, name, and building.
+          These suggestions use basic matching rules for item details, location, and date.
         </p>
       )}
 
       {error ? (
-        <p className="mt-3 text-sm text-red-700" role="alert">
-          {error}
-        </p>
+        <div className="mt-3 text-sm text-red-700">
+          <p role="alert">{error}</p>
+          <button
+            className="mt-2 font-semibold underline underline-offset-4"
+            onClick={() => {
+              setError(null)
+              setAttempt((previous) => previous + 1)
+            }}
+            type="button"
+          >
+            Retry matching
+          </button>
+        </div>
       ) : matches === null ? (
         <p className="mt-3 text-sm text-[#64748b]" role="status">
           Checking found items for possible matches…
