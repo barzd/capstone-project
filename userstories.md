@@ -29,7 +29,7 @@ Help owners find their items quickly through search and smart matching.
 ## Epic 4: Item Checkout Logging
 Keep a staff-only record of found-item pickups.
 
-- **QR Checkout Form:** As a student checking out an item, I want to scan its QR code and enter my name and checkout date, so my pickup is recorded.
+- ~~**QR Checkout Form:** As a student checking out an item, I want to scan its QR code and enter my name and checkout date, so my pickup is recorded.~~
 - **Staff Checkout Log:** As campus staff, I want to view the student's name, checkout date, and item name, so I can keep a record of pickups.
 
 ## Epic 5: Pickup & Recovery
