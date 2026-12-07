@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { API_BASE_URL } from "./api-base-url"
 import { ItemPhoto } from "./PhotoField"
+import ReportMapButton from "./ReportMapButton"
 
 /**
  * Bookmark Item: reports a signed-in user saved to revisit later.
@@ -167,8 +168,10 @@ function formatDate(date: string): string {
 
 export default function SavedItemsScreen({
   onBrowseReports,
+  onOpenMap,
 }: {
   onBrowseReports: () => void
+  onOpenMap: (building: string) => void
 }) {
   const [bookmarks, setBookmarks] = useState<SavedBookmark[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -338,6 +341,7 @@ export default function SavedItemsScreen({
                           .filter(Boolean)
                           .join(" · ")}
                       </p>
+                      <ReportMapButton location={bookmark.location} onOpen={onOpenMap} />
                       {bookmark.description && (
                         <p className="mt-2 whitespace-pre-wrap text-sm text-[#334155]">
                           {bookmark.description}

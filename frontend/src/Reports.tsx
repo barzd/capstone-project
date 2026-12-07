@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { ItemPhoto } from "./PhotoField"
 import MyReports from "./MyReports"
+import ReportMapButton from "./ReportMapButton"
 import {
   fetchBookmarks,
   removeBookmark,
@@ -115,6 +116,7 @@ function ReportSection({
   bookmarkIds,
   bookmarkBusyId,
   onToggleBookmark,
+  onOpenMap,
 }: {
   title: string
   description: string
@@ -130,6 +132,7 @@ function ReportSection({
   bookmarkIds: Map<string, string>
   bookmarkBusyId: string | null
   onToggleBookmark: (item: ReportItem) => void
+  onOpenMap: (building: string) => void
 }) {
   return (
     <section className="overflow-hidden rounded-3xl border border-[#dce9e3] bg-white shadow-sm">
@@ -183,6 +186,7 @@ function ReportSection({
                       .filter(Boolean)
                       .join(" · ") || "No item details provided"}
                   </p>
+                  <ReportMapButton location={item.location} onOpen={onOpenMap} />
                   {item.description && (
                     <p className="mt-2 whitespace-pre-wrap text-sm text-[#334155]">
                       {item.description}
@@ -255,6 +259,7 @@ export default function ReportsScreen({
   onPickupScheduled,
   onClearPickupItem,
   onStartPickup,
+  onOpenMap,
   selectedPickupItemId,
 }: {
   initialType?: "lost" | "found"
@@ -262,6 +267,7 @@ export default function ReportsScreen({
   onPickupScheduled: () => void
   onClearPickupItem: () => void
   onStartPickup: (itemId?: string) => void
+  onOpenMap: (building: string) => void
   selectedPickupItemId: string | null
 }) {
   const [selectedType, setSelectedType] = useState<"lost" | "found" | "mine">(
@@ -557,6 +563,7 @@ export default function ReportsScreen({
 
       {selectedType === "mine" ? (
         <MyReports
+          onOpenMap={onOpenMap}
           onChanged={() => setReloadKey((key) => key + 1)}
           onCountChange={setMyReportCount}
           onSchedulePickup={(report) => onStartPickup(report.id)}
@@ -573,6 +580,7 @@ export default function ReportsScreen({
             </p>
           ) : (
             <ReportSection
+              onOpenMap={onOpenMap}
               description={
                 showingLostItems
                   ? "Items people are looking to get back."

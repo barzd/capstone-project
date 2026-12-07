@@ -3,6 +3,7 @@ export type CampusBuildingLabel = {
   /** Alternate names used in inventory's found-at location. */
   locations?: string[]
   coordinates: [number, number]
+  pickup?: boolean
   /** Pixel adjustment [right, down] to place the label above the roof. */
   offset?: [number, number]
   /** Minimum zoom for this label (default 15.4). Selected labels remain visible. */
@@ -41,7 +42,7 @@ export const campusBuildingLabels: CampusBuildingLabel[] = [
   { name: "Campus Commons", coordinates: [-73.4274703, 40.7541947] },
   { name: "Hicks Hall", coordinates: [-73.4267680, 40.7535500] },
   { name: "Cutler Hall", coordinates: [-73.4262864, 40.7535982] },
-  { name: "University Police", coordinates: [-73.4262844, 40.7556117] },
+  { name: "University Police", coordinates: [-73.4262844, 40.7556117], pickup: true },
   { name: "Horton Hall", coordinates: [-73.4274364, 40.7550730] },
 
 
