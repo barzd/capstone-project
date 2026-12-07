@@ -124,7 +124,7 @@ function FoundItemReport({
   onOpenInventory,
 }: {
   initialLocation?: string
-  onOpenInventory: () => void
+  onOpenInventory?: () => void
 }) {
   // Changing the key after a successful submit clears every field.
   const [formKey, setFormKey] = useState(0)
@@ -334,13 +334,15 @@ function FoundItemReport({
               {submittedItemId}
             </code>
           </p>
-          <button
-            className="mt-4 rounded-xl bg-[#006747] px-4 py-2.5 font-['Figtree:SemiBold'] text-sm font-semibold text-white hover:bg-[#00523a]"
-            onClick={onOpenInventory}
-            type="button"
-          >
-            View inventory
-          </button>
+          {onOpenInventory && (
+            <button
+              className="mt-4 rounded-xl bg-[#006747] px-4 py-2.5 font-['Figtree:SemiBold'] text-sm font-semibold text-white hover:bg-[#00523a]"
+              onClick={onOpenInventory}
+              type="button"
+            >
+              View inventory
+            </button>
+          )}
         </section>
       )}
 

@@ -1,0 +1,54 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'items/admin_analytics.css' %}">
+{% endblock %}
+
+{% block breadcrumbs %}
+  <div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; Analytics</div>
+{% endblock %}
+
+{% block content %}
+  <div class="analytics-grid">
+    <section class="analytics-card">
+      <h2>Recovery rate</h2>
+      <p class="analytics-value">{% if recovery_rate is not None %}{{ recovery_rate|floatformat:1 }}%{% else %}Unavailable{% endif %}</p>
+      <p>{{ recovered_count }} recovered out of {{ report_count }} lost and found reports.</p>
+    </section>
+    <section class="analytics-card">
+      <h2>Average recovery time</h2>
+      <p class="analytics-value">{% if average_hours is not None %}{{ average_hours|floatformat:1 }} hours{% else %}Unavailable{% endif %}</p>
+      <p>From report submission to recovery, across {{ timed_recoveries }} reports with a valid recovery time.</p>
+    </section>
+    <section class="analytics-card">
+      <h2>Most frequently lost categories</h2>
+      <p>Includes open lost reports and reports marked recovered by their owners. Reports moved into found inventory lack their original status.</p>
+      {% if lost_categories %}
+        <table>
+          <thead><tr><th scope="col">Category</th><th scope="col">Lost reports</th></tr></thead>
+          <tbody>{% for category, count in lost_categories %}
+            <tr><th scope="row">{{ category }}</th><td>{{ count }}</td></tr>
+          {% endfor %}</tbody>
+        </table>
+      {% else %}
+        <p>No lost categories to show yet.</p>
+      {% endif %}
+    </section>
+    <section class="analytics-card">
+      <h2>Busiest reported locations</h2>
+      <p>Combines lost and found reports by location, grouping room and floor details under the building.</p>
+      {% if locations %}
+        <table>
+          <thead><tr><th scope="col">Location</th><th scope="col">Reports</th></tr></thead>
+          <tbody>{% for location, count in locations %}
+            <tr><th scope="row">{{ location }}</th><td>{{ count }}</td></tr>
+          {% endfor %}</tbody>
+        </table>
+      {% else %}
+        <p>No reported locations to show yet.</p>
+      {% endif %}
+    </section>
+  </div>
+{% endblock %}

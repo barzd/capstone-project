@@ -19,6 +19,7 @@ from django.contrib import admin
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from config.views import csrf_token, inventory_return
+from items.admin import analytics_dashboard
 from items.views import (
     BookmarkViewSet,
     InventoryViewSet,
@@ -44,6 +45,7 @@ router.register(
 
 urlpatterns = [
     path("inventory-return/", inventory_return, name="inventory-return"),
+    path("admin/analytics/", admin.site.admin_view(analytics_dashboard), name="admin-analytics"),
     path("admin/", admin.site.urls),
 
     path("accounts/", include("allauth.urls")),
