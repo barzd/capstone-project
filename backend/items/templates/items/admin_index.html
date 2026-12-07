@@ -1,8 +1,0 @@
-{% extends "admin/index.html" %}
-
-{% block content %}
-  {% if request.user.is_superuser %}
-    <p><a class="button" href="{% url 'admin-analytics' %}">Lost &amp; Found Analytics</a></p>
-  {% endif %}
-  {{ block.super }}
-{% endblock %}

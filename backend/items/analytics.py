@@ -1,5 +1,13 @@
 from collections import Counter
 
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from .fraud import load_review_flags
+from .models import Item
+
 
 def _top_rows(counts, labels):
     keys = sorted(counts, key=lambda key: (-counts[key], key))[:5]
@@ -41,3 +49,19 @@ def summarize_reports(rows):
         "lost_categories": _top_rows(lost_categories, category_labels),
         "locations": _top_rows(locations, location_labels),
     }
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def staff_analytics(request):
+    user = request.user
+    if not (user.is_active and user.is_staff and user.is_superuser):
+        raise PermissionDenied
+
+    rows = Item.objects.values_list(
+        "status", "inventory_status", "resolved_via", "category", "location",
+        "created_at", "resolved_at",
+    ).iterator()
+    response = Response({**summarize_reports(rows), **load_review_flags()})
+    response["Cache-Control"] = "private, no-store"
+    return response

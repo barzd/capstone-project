@@ -9,6 +9,7 @@ import LostAndFoundGuide from "./LostAndFoundGuide"
 import Notifications from "./Notifications"
 import ReportsScreen from "./Reports"
 import ReportMapButton from "./ReportMapButton"
+import StaffAnalytics from "./StaffAnalytics"
 import SavedItemsScreen from "./Bookmarks"
 import ItemCheckout from "./ItemCheckout"
 import PickupAppointmentForm from "./PickupAppointmentForm"
@@ -35,7 +36,6 @@ type NavItem = {
   label: string
   icon: string
   badge?: number
-  href?: string
 }
 
 type Section = {
@@ -52,7 +52,7 @@ const sections: Section[] = [
     adminOnly: true,
     items: [
       { id: "inventory", label: "Inventory", icon: imgPackageCheck },
-      { id: "analytics", label: "Analytics", icon: imgHistory, href: `${API_BASE_URL}/admin/analytics/` },
+      { id: "analytics", label: "Analytics", icon: imgHistory },
     ],
   },
   {
@@ -356,9 +356,13 @@ const persistentPageIds = new Set([
   "report-found",
   "inventory",
   "settings",
-  ...sections.flatMap((section) => section.items.filter((item) => !item.href).map((item) => item.id)),
+  ...sections.flatMap((section) => section.items.map((item) => item.id)),
   ...Object.keys(pageContent),
 ])
+
+const staffPageIds = new Set(
+  sections.filter((section) => section.adminOnly).flatMap((section) => section.items.map((item) => item.id)),
+)
 
 function TopBar({ username }: { username: string }) {
   return (
@@ -533,11 +537,7 @@ function Sidebar({
                     )}
                   </>
                 )
-                return item.href ? (
-                  <a className={className} href={item.href} key={item.id}>
-                    {content}
-                  </a>
-                ) : (
+                return (
                   <button
                     aria-current={isActive ? "page" : undefined}
                     className={className}
@@ -2354,7 +2354,7 @@ export default function App() {
   const [initialMapBuilding, setInitialMapBuilding] = useState<string>()
 
   function selectPage(page: string, reportLocation?: string) {
-    if (page === "inventory" && !canAccessStaff) return
+    if (staffPageIds.has(page) && !canAccessStaff) return
     if (page === "schedule-pickup") setPickupItemId(null)
     setInitialReportLocation(reportLocation)
     setInitialMapBuilding(undefined)
@@ -2371,7 +2371,7 @@ export default function App() {
     const savedPage = localStorage.getItem("fsc-active-page")
     return savedPage && persistentPageIds.has(savedPage) ? savedPage : "home"
   })
-  const activeItem = requestedPage === "inventory" && !canAccessStaff ? "home" : requestedPage
+  const activeItem = staffPageIds.has(requestedPage) && !canAccessStaff ? "home" : requestedPage
   const [darkMode, setDarkMode] = useState(
     () => localStorage.getItem("fsc-dark-mode") === "true",
   )
@@ -2542,7 +2542,7 @@ export default function App() {
 
             setUsername(null)
             setCanAccessStaff(false)
-            if (requestedPage === "inventory") setActiveItem("home")
+            if (staffPageIds.has(requestedPage)) setActiveItem("home")
             setIsLoggedIn(false)
             setPickupDraft(null)
             setPickupItemId(null)
@@ -2562,6 +2562,8 @@ export default function App() {
             <HomeScreen onSelect={selectPage} />
           ) : activeItem === "inventory" ? (
             <InventoryScreen />
+          ) : activeItem === "analytics" ? (
+            <StaffAnalytics />
           ) : activeItem === "campus-map" ? (
             <Suspense
               fallback={

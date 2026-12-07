@@ -1,15 +1,46 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 
-from django.core.exceptions import PermissionDenied
-from django.test import RequestFactory, SimpleTestCase
+from django.contrib import admin
+from django.test import SimpleTestCase
 from django.urls import resolve, reverse
+from rest_framework.test import APIRequestFactory, force_authenticate
 
 from config.serializers import MongoUserDetailsSerializer
+from items.admin import ItemClaimAdmin
 from items.analytics import summarize_reports
+from items.fraud import summarize_review_flags
+from items.models import ItemClaim
 
 
 class AnalyticsTests(SimpleTestCase):
+    @patch("items.admin.timezone.now")
+    def test_admin_records_failed_verification(self, now):
+        now.return_value = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        request = Mock()
+        claim = Mock(item_id="item-1", item=Mock(title="Keys"), status="rejected")
+        form = Mock(changed_data=["status"])
+
+        ItemClaimAdmin(ItemClaim, admin.site).save_model(request, claim, form, change=False)
+
+        self.assertEqual(claim.item_identifier, "item-1")
+        self.assertEqual(claim.item_title, "Keys")
+        self.assertEqual(claim.reviewed_at, now.return_value)
+        self.assertEqual(claim.reviewed_by, request.user)
+        claim.save.assert_called_once_with()
+
+    def test_review_flags_count_distinct_claimants_and_thresholds(self):
+        flags = summarize_review_flags(
+            [("item-1", "Keys", 1), ("item-2", "Bag", 2)],
+            [("item-1", "Keys", 1), ("item-1", "Keys", 3), ("item-2", "Bag", 2)],
+            [1, 1, 1, 2, 2],
+            [3] * 5 + [2] * 4,
+        )
+
+        self.assertEqual(flags["competing_claims"], [("item-1", "Keys", 2)])
+        self.assertEqual(flags["failed_verifications"], [("1", 3)])
+        self.assertEqual(flags["report_bursts"], [("3", 5)])
+
     def test_account_details_expose_staff_access_as_read_only(self):
         serializer = MongoUserDetailsSerializer()
         field = serializer.fields["can_access_staff"]
@@ -38,19 +69,28 @@ class AnalyticsTests(SimpleTestCase):
         self.assertEqual(result["lost_categories"], [("Keys", 2)])
         self.assertEqual(result["locations"], [("Greenley Hall", 2), ("Laffin Hall", 1)])
 
-    @patch("items.admin.Item.objects.values_list")
-    def test_dashboard_requires_superuser_and_renders_empty_data(self, values_list):
-        url = reverse("admin-analytics")
+    @patch("items.analytics.load_review_flags", return_value={"competing_claims": []})
+    @patch("items.analytics.Item.objects.values_list")
+    def test_analytics_api_requires_admin_and_returns_private_data(self, values_list, load_flags):
+        url = reverse("staff-analytics")
         view = resolve(url).func
-        request = RequestFactory().get(url)
-        request.user = Mock(is_active=True, is_staff=True, is_superuser=False)
-        with self.assertRaises(PermissionDenied):
-            view(request)
-        values_list.assert_not_called()
+        factory = APIRequestFactory()
+        self.assertIn(view(factory.get(url)).status_code, (401, 403))
 
-        request.user.is_superuser = True
+        request = factory.get(url)
+        user = Mock(is_active=True, is_authenticated=True, is_staff=True, is_superuser=False)
+        force_authenticate(request, user=user)
+        self.assertEqual(view(request).status_code, 403)
+        values_list.assert_not_called()
+        load_flags.assert_not_called()
+
+        user.is_superuser = True
+        request = factory.get(url)
+        force_authenticate(request, user=user)
         values_list.return_value.iterator.return_value = iter(())
-        with patch("items.admin.admin.site.each_context", return_value={}):
-            response = view(request).render()
-        self.assertContains(response, "Lost &amp; Found Analytics", html=False)
-        self.assertContains(response, "Unavailable", count=2)
+        response = view(request)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["report_count"], 0)
+        self.assertIsNone(response.data["recovery_rate"])
+        self.assertEqual(response.data["competing_claims"], [])
+        self.assertEqual(response["Cache-Control"], "private, no-store")

@@ -1,24 +1,47 @@
 from django.contrib import admin
-from django.core.exceptions import PermissionDenied
-from django.template.response import TemplateResponse
+from django.utils import timezone
 
-from .analytics import summarize_reports
-from .models import Item
+from .models import ItemClaim
 
 
-admin.site.index_template = "items/admin_index.html"
+@admin.register(ItemClaim)
+class ItemClaimAdmin(admin.ModelAdmin):
+    list_display = ("item_title", "claimed_by", "status", "submitted_at", "reviewed_at")
+    list_filter = ("status",)
+    readonly_fields = ("item_identifier", "item_title", "reviewed_at", "reviewed_by")
+    autocomplete_fields = ("claimed_by",)
 
+    def has_module_permission(self, request):
+        return request.user.is_superuser
 
-def analytics_dashboard(request):
-    if not request.user.is_superuser:
-        raise PermissionDenied
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
 
-    rows = Item.objects.values_list(
-        "status", "inventory_status", "resolved_via", "category", "location",
-        "created_at", "resolved_at",
-    ).iterator()
-    return TemplateResponse(request, "items/admin_analytics.html", {
-        **admin.site.each_context(request),
-        **summarize_reports(rows),
-        "title": "Lost & Found Analytics",
-    })
+    def has_add_permission(self, request):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj:
+            return (*self.readonly_fields, "item", "claimed_by")
+        return self.readonly_fields
+
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj, **kwargs)
+        if obj is None:
+            form.base_fields["item"].required = True
+        return form
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.item_identifier = str(obj.item_id)
+            obj.item_title = obj.item.title
+        if "status" in form.changed_data:
+            obj.reviewed_at = None if obj.status == "pending" else timezone.now()
+            obj.reviewed_by = None if obj.status == "pending" else request.user
+        super().save_model(request, obj, form, change)
