@@ -9,6 +9,7 @@ import LostAndFoundGuide from "./LostAndFoundGuide"
 import Notifications from "./Notifications"
 import ReportsScreen from "./Reports"
 import ReportMapButton from "./ReportMapButton"
+import StaffAnalytics from "./StaffAnalytics"
 import SavedItemsScreen from "./Bookmarks"
 import ItemCheckout from "./ItemCheckout"
 import PickupAppointmentForm from "./PickupAppointmentForm"
@@ -41,13 +42,18 @@ type Section = {
   id: string
   title: string
   items: NavItem[]
+  adminOnly?: boolean
 }
 
 const sections: Section[] = [
   {
-    id: "inventory",
-    title: "INVENTORY",
-    items: [{ id: "inventory", label: "Inventory", icon: imgPackageCheck }],
+    id: "staff",
+    title: "STAFF",
+    adminOnly: true,
+    items: [
+      { id: "inventory", label: "Inventory", icon: imgPackageCheck },
+      { id: "analytics", label: "Analytics", icon: imgHistory },
+    ],
   },
   {
     id: "reports",
@@ -354,6 +360,10 @@ const persistentPageIds = new Set([
   ...Object.keys(pageContent),
 ])
 
+const staffPageIds = new Set(
+  sections.filter((section) => section.adminOnly).flatMap((section) => section.items.map((item) => item.id)),
+)
+
 function TopBar({ username }: { username: string }) {
   return (
     <header className="shrink-0 bg-white" data-node-id="18:9">
@@ -412,10 +422,12 @@ function TopBar({ username }: { username: string }) {
 
 function Sidebar({
   activeItem,
+  canAccessStaff,
   onLogout,
   onSelect,
 }: {
   activeItem: string
+  canAccessStaff: boolean
   onLogout: () => void
   onSelect: (id: string) => void
 }) {
@@ -490,7 +502,7 @@ function Sidebar({
           aria-label="Lost and found navigation"
           className="grid w-full gap-5 sm:grid-cols-3 md:grid-cols-1"
         >
-          {sections.map((section) => (
+          {sections.filter((section) => !section.adminOnly || canAccessStaff).map((section) => (
             <div key={section.id} className="flex w-full flex-col gap-1">
               <div className="px-3 pb-1">
                 <p className="font-['Figtree:Bold'] text-[11px] leading-normal font-bold text-[#94a3b8] uppercase">
@@ -499,16 +511,11 @@ function Sidebar({
               </div>
               {section.items.map((item) => {
                 const isActive = activeItem === item.id
-                return (
-                  <button
-                    aria-current={isActive ? "page" : undefined}
-                    className={`flex h-10 w-full cursor-pointer items-center gap-3 rounded-lg px-3 transition-colors ${
-                      isActive ? "bg-[#f0fdf4]" : "bg-white hover:bg-gray-50"
-                    }`}
-                    key={item.id}
-                    onClick={() => onSelect(item.id)}
-                    type="button"
-                  >
+                const className = `flex h-10 w-full cursor-pointer items-center gap-3 rounded-lg px-3 transition-colors ${
+                  isActive ? "bg-[#f0fdf4]" : "bg-white hover:bg-gray-50"
+                }`
+                const content = (
+                  <>
                     <img
                       alt=""
                       className="size-[18px] shrink-0"
@@ -528,6 +535,17 @@ function Sidebar({
                         {item.badge}
                       </span>
                     )}
+                  </>
+                )
+                return (
+                  <button
+                    aria-current={isActive ? "page" : undefined}
+                    className={className}
+                    key={item.id}
+                    onClick={() => onSelect(item.id)}
+                    type="button"
+                  >
+                    {content}
                   </button>
                 )
               })}
@@ -2328,6 +2346,7 @@ export default function App() {
   const returningFromAdmin = searchParams.get("admin_inventory") === "1"
   const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [username, setUsername] = useState<string | null>(null)
+  const [canAccessStaff, setCanAccessStaff] = useState(false)
   const [authError, setAuthError] = useState("")
   const [pickupDraft, setPickupDraft] = useState<PickupDraft | null>(null)
   const [pickupItemId, setPickupItemId] = useState<string | null>(null)
@@ -2335,6 +2354,7 @@ export default function App() {
   const [initialMapBuilding, setInitialMapBuilding] = useState<string>()
 
   function selectPage(page: string, reportLocation?: string) {
+    if (staffPageIds.has(page) && !canAccessStaff) return
     if (page === "schedule-pickup") setPickupItemId(null)
     setInitialReportLocation(reportLocation)
     setInitialMapBuilding(undefined)
@@ -2345,12 +2365,13 @@ export default function App() {
     setInitialMapBuilding(building)
     setActiveItem("campus-map")
   }
-  const [activeItem, setActiveItem] = useState(() => {
+  const [requestedPage, setActiveItem] = useState(() => {
     if (checkoutItemId) return "checkout-item"
     if (returningFromAdmin) return "inventory"
     const savedPage = localStorage.getItem("fsc-active-page")
     return savedPage && persistentPageIds.has(savedPage) ? savedPage : "home"
   })
+  const activeItem = staffPageIds.has(requestedPage) && !canAccessStaff ? "home" : requestedPage
   const [darkMode, setDarkMode] = useState(
     () => localStorage.getItem("fsc-dark-mode") === "true",
   )
@@ -2359,7 +2380,7 @@ export default function App() {
     return saved === "small" || saved === "large" ? saved : "default"
   })
 
-  async function loadCurrentUsername(signal?: AbortSignal): Promise<string> {
+  async function loadCurrentAccount(signal?: AbortSignal) {
     const response = await fetch(`${API_BASE_URL}/api/auth/user/`, {
       headers: { Accept: "application/json" },
       credentials: "include",
@@ -2381,7 +2402,10 @@ export default function App() {
     ) {
       throw new Error("Django returned account details without a username.")
     }
-    return user.username
+    return {
+      username: user.username,
+      canAccessStaff: "can_access_staff" in user && user.can_access_staff === true,
+    }
   }
 
   useEffect(() => {
@@ -2389,8 +2413,9 @@ export default function App() {
 
     async function checkDjangoSession() {
       try {
-        const currentUsername = await loadCurrentUsername(controller.signal)
-        setUsername(currentUsername)
+        const account = await loadCurrentAccount(controller.signal)
+        setUsername(account.username)
+        setCanAccessStaff(account.canAccessStaff)
         setIsLoggedIn(true)
         if (authReturn === "google") {
           setActiveItem(checkoutItemId ? "checkout-item" : "home")
@@ -2426,9 +2451,9 @@ export default function App() {
   }, [darkMode])
 
   useEffect(() => {
-    if (activeItem === "checkout-item") return
+    if (!isLoggedIn || activeItem === "checkout-item") return
     localStorage.setItem("fsc-active-page", activeItem)
-  }, [activeItem])
+  }, [activeItem, isLoggedIn])
 
   useEffect(() => {
     if (!returningFromAdmin) return
@@ -2463,9 +2488,10 @@ export default function App() {
       <LoginScreen
         error={authError}
         onAuthenticated={() => {
-          void loadCurrentUsername()
-            .then((currentUsername) => {
-              setUsername(currentUsername)
+          void loadCurrentAccount()
+            .then((account) => {
+              setUsername(account.username)
+              setCanAccessStaff(account.canAccessStaff)
               setAuthError("")
               setIsLoggedIn(true)
             })
@@ -2491,6 +2517,7 @@ export default function App() {
       >
         <Sidebar
           activeItem={activeItem}
+          canAccessStaff={canAccessStaff}
           onLogout={async () => {
             const csrfCookie = document.cookie
               .split("; ")
@@ -2514,6 +2541,8 @@ export default function App() {
             }
 
             setUsername(null)
+            setCanAccessStaff(false)
+            if (staffPageIds.has(requestedPage)) setActiveItem("home")
             setIsLoggedIn(false)
             setPickupDraft(null)
             setPickupItemId(null)
@@ -2533,6 +2562,8 @@ export default function App() {
             <HomeScreen onSelect={selectPage} />
           ) : activeItem === "inventory" ? (
             <InventoryScreen />
+          ) : activeItem === "analytics" ? (
+            <StaffAnalytics />
           ) : activeItem === "campus-map" ? (
             <Suspense
               fallback={
@@ -2573,7 +2604,7 @@ export default function App() {
           ) : activeItem === "report-found" ? (
             <FoundItemReport
               initialLocation={initialReportLocation}
-              onOpenInventory={() => selectPage("inventory")}
+              onOpenInventory={canAccessStaff ? () => selectPage("inventory") : undefined}
             />
           ) : activeItem === "recently-resolved" ? (
             <ResolvedReportsScreen

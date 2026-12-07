@@ -19,6 +19,7 @@ from django.contrib import admin
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from config.views import csrf_token, inventory_return
+from items.analytics import staff_analytics
 from items.views import (
     BookmarkViewSet,
     InventoryViewSet,
@@ -48,6 +49,7 @@ urlpatterns = [
 
     path("accounts/", include("allauth.urls")),
     path("api/", include(router.urls)),
+    path("api/staff/analytics/", staff_analytics, name="staff-analytics"),
 
     path("api/ai/describe-photo/", describe_photo, name="ai-describe-photo"),
     path("api/auth/csrf/", csrf_token, name="csrf-token"),
