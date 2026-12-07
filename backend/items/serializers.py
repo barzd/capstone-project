@@ -3,7 +3,7 @@ from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from rest_framework import serializers
 from zoneinfo import ZoneInfo
-from .models import Item, ItemCheckout, PickupAppointment
+from .models import Bookmark, Item, ItemCheckout, PickupAppointment
 from .photos import move_photo_into, read_photo_upload
 
 PICKUP_LOCATIONS = ("University Police", "Residence Hall Director")
@@ -272,3 +272,87 @@ class StaffPickupAppointmentSerializer(serializers.ModelSerializer):
             "pickup_location",
             "status",
         ]
+
+
+class ResolvedItemSerializer(serializers.ModelSerializer):
+    """Public view of a resolved item for the Recently Resolved tab.
+
+    Privacy: only what the public Lost Items and Inventory lists already show,
+    minus the description (which can hold identifying details). Never who
+    reported or collected the item.
+    """
+
+    id = serializers.CharField(read_only=True)
+    resolved_via = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Item
+        fields = ["id", "title", "category", "location", "date", "resolved_at", "resolved_via"]
+
+    def get_resolved_via(self, item):
+        if item.resolved_via:
+            return item.resolved_via
+        # Items resolved before resolved_via existed: work it out from status.
+        if item.status == "found":
+            return "checkout"
+        if item.inventory_status == "claimed":
+            return "pickup"
+        return "owner"
+
+
+class BookmarkedItemSerializer(serializers.ModelSerializer):
+    """The saved item's public details plus its current status.
+
+    Privacy: the same details the public lists show, never who reported it or
+    where staff are storing it.
+    """
+
+    id = serializers.CharField(read_only=True)
+    photo_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Item
+        fields = [
+            "id",
+            "title",
+            "description",
+            "category",
+            "color",
+            "location",
+            "date",
+            "status",
+            "inventory_status",
+            "photo_url",
+        ]
+
+    def get_photo_url(self, item):
+        # Photos are served by the list the item is in now; resolved items
+        # aren't in either list, so they have no photo URL.
+        basename = {"lost": "lost-items", "found": "inventory"}.get(item.status)
+        request = self.context.get("request")
+        if not basename or request is None or not item.photo_content_type:
+            return None
+        url = request.build_absolute_uri(
+            reverse(f"{basename}-photo", kwargs={"pk": str(item.pk)})
+        )
+        version = item.photo_version if isinstance(item.photo_version, str) else ""
+        return f"{url}?v={version}" if version else url
+
+
+class BookmarkSerializer(serializers.ModelSerializer):
+    id = serializers.CharField(read_only=True)
+    item_id = serializers.PrimaryKeyRelatedField(
+        source="item",
+        queryset=Item.objects.filter(status__in=["lost", "found"]),
+        write_only=True,
+    )
+    item = BookmarkedItemSerializer(read_only=True)
+    status_changed = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Bookmark
+        fields = ["id", "item_id", "item", "saved_status", "status_changed", "created_at"]
+        read_only_fields = ["saved_status", "created_at"]
+
+    def get_status_changed(self, bookmark):
+        return bool(bookmark.saved_status) and bookmark.saved_status != bookmark.item.status

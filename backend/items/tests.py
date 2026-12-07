@@ -1,11 +1,13 @@
 from datetime import date, datetime, timedelta, timezone as dt_timezone
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from bson import ObjectId
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import Http404
+from django.db.models import Q
 from django.test import RequestFactory, SimpleTestCase
 from django.urls import resolve, reverse
+from django.utils import timezone as djtimezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -15,12 +17,15 @@ from items import ai
 from items.models import Item, PickupAppointment
 from items.photos import MAX_PHOTO_BYTES, move_photo_into, photo_response
 from items.serializers import (
+    BookmarkSerializer,
+    BookmarkedItemSerializer,
     CheckoutItemInfoSerializer,
     FoundItemCreateSerializer,
     ItemCheckoutCreateSerializer,
     ItemSerializer,
     LostItemSerializer,
     MyReportSerializer,
+    ResolvedItemSerializer,
     PickupAppointmentCreateSerializer,
     PickupAppointmentReceiptSerializer,
     StaffPickupAppointmentSerializer,
@@ -28,12 +33,14 @@ from items.serializers import (
     StaffItemSerializer,
 )
 from items.views import (
+    BookmarkViewSet,
     InventoryViewSet,
     ItemCheckoutViewSet,
     IsOwnerOrSuperUser,
     IsSuperUser,
     LostItemViewSet,
     PickupAppointmentViewSet,
+    ResolvedItemViewSet,
 )
 
 
@@ -286,8 +293,11 @@ class ItemCheckoutViewSetTests(SimpleTestCase):
         response = view.create(view.request)
 
         self.assertEqual(response.status_code, 201)
-        item.save.assert_called_once_with(update_fields=["inventory_status"])
+        item.save.assert_called_once_with(
+            update_fields=["inventory_status", "resolved_at", "resolved_via"]
+        )
         self.assertEqual(item.inventory_status, "claimed")
+        item.mark_resolved.assert_called_once_with("checkout")
         serializer.save.assert_called_once_with(
             item_identifier="item-123",
             item_title="Blue water bottle",
@@ -440,8 +450,9 @@ class PickupAppointmentTests(SimpleTestCase):
         self.assertEqual(item.status, "returned")
         self.assertEqual(item.inventory_status, "claimed")
         item.save.assert_called_once_with(
-            update_fields=["status", "inventory_status"]
+            update_fields=["status", "inventory_status", "resolved_at", "resolved_via"]
         )
+        item.mark_resolved.assert_called_once_with("pickup")
         self.assertEqual(appointment.status, "confirmed")
         appointment.save.assert_called_once_with(update_fields=["status"])
 
@@ -771,7 +782,10 @@ class ReportManagementTests(SimpleTestCase):
         item = Mock(status="lost")
         LostItemViewSet.mark_as_closed(item)
         self.assertEqual(item.status, "returned")
-        item.save.assert_called_once_with(update_fields=["status"])
+        item.mark_resolved.assert_called_once_with("owner")
+        item.save.assert_called_once_with(
+            update_fields=["status", "resolved_at", "resolved_via"]
+        )
 
     def test_closed_reports_leave_the_lost_list(self):
         # The lost-items list (and My Reports) only include open reports.
@@ -812,7 +826,10 @@ class ItemRecoveryConfirmationTests(SimpleTestCase):
         # lost reports, so nobody can mark someone else's item as recovered.
         view.get_object.assert_called_once_with()
         self.assertEqual(item.status, "returned")
-        item.save.assert_called_once_with(update_fields=["status"])
+        item.mark_resolved.assert_called_once_with("owner")
+        item.save.assert_called_once_with(
+            update_fields=["status", "resolved_at", "resolved_via"]
+        )
         self.assertEqual(response.data, {"id": "1"})
 
     def test_only_logged_in_owners_can_mark_recovered(self):
@@ -835,6 +852,154 @@ class ItemRecoveryConfirmationTests(SimpleTestCase):
         view.get_serializer = Mock(return_value=Mock(data=[]))
         view.mine(view.request)
         self.assertNotIn("returned", filter_items.call_args.kwargs["status__in"])
+
+
+class RecentlyResolvedTests(SimpleTestCase):
+    """Recently Resolved tab: items that made it back to their owners."""
+
+    def test_mark_resolved_records_when_and_how(self):
+        item = Item(title="Water bottle", status="lost")
+        before = djtimezone.now()
+
+        item.mark_resolved("owner")
+
+        self.assertEqual(item.resolved_via, "owner")
+        self.assertGreaterEqual(item.resolved_at, before)
+
+    def test_anyone_can_view_resolved_items(self):
+        view = resolve(reverse("resolved-items-list")).func
+        self.assertEqual(view.cls, ResolvedItemViewSet)
+        self.assertIsInstance(ResolvedItemViewSet().get_permissions()[0], AllowAny)
+
+    def test_resolved_items_never_include_private_details(self):
+        fields = set(ResolvedItemSerializer().fields)
+        self.assertEqual(
+            fields,
+            {"id", "title", "category", "location", "date", "resolved_at", "resolved_via"},
+        )
+
+    def test_older_items_get_resolved_via_from_their_status(self):
+        serializer = ResolvedItemSerializer()
+        cases = [
+            (Mock(resolved_via="pickup"), "pickup"),
+            (Mock(resolved_via="", status="found", inventory_status="claimed"), "checkout"),
+            (Mock(resolved_via="", status="returned", inventory_status="claimed"), "pickup"),
+            (Mock(resolved_via="", status="returned", inventory_status="not_added"), "owner"),
+        ]
+        for item, expected in cases:
+            with self.subTest(expected=expected):
+                self.assertEqual(serializer.get_resolved_via(item), expected)
+
+    def test_list_returns_stats_and_newest_first_results(self):
+        queryset = MagicMock()
+        queryset.filter.return_value.count.side_effect = [2, 5]
+        queryset.count.return_value = 9
+        queryset.__getitem__.return_value = ["newest", "older"]
+        view = ResolvedItemViewSet()
+        view.get_queryset = Mock(return_value=queryset)
+        view.get_serializer = Mock(return_value=Mock(data=[{"id": "1"}]))
+
+        response = ResolvedItemViewSet.list(view, Mock())
+
+        self.assertEqual(
+            response.data["stats"],
+            {"this_week": 2, "last_30_days": 5, "total": 9},
+        )
+        self.assertEqual(response.data["results"], [{"id": "1"}])
+        queryset.__getitem__.assert_called_once_with(slice(None, 50))
+        view.get_serializer.assert_called_once_with(["newest", "older"], many=True)
+
+    @patch("items.views.Item.objects.filter")
+    def test_queryset_includes_returned_and_checked_out_items(self, filter_items):
+        ResolvedItemViewSet().get_queryset()
+
+        (condition,), _ = filter_items.call_args
+        self.assertEqual(
+            condition,
+            Q(status="returned") | Q(status="found", inventory_status="claimed"),
+        )
+        filter_items.return_value.defer.return_value.order_by.assert_called_once_with(
+            "-resolved_at", "-created_at"
+        )
+
+
+class BookmarkTests(SimpleTestCase):
+    """Bookmark Item: save reports to revisit later on the Saved Items tab."""
+
+    def test_bookmarks_require_login(self):
+        view = resolve(reverse("bookmarks-list")).func
+        self.assertEqual(view.cls, BookmarkViewSet)
+        self.assertIsInstance(BookmarkViewSet().get_permissions()[0], IsAuthenticated)
+
+    @patch("items.views.Bookmark.objects.filter")
+    def test_users_only_see_their_own_bookmarks(self, filter_bookmarks):
+        user = make_user(7)
+        view = BookmarkViewSet()
+        view.request = Mock(user=user)
+
+        view.get_queryset()
+
+        filter_bookmarks.assert_called_once_with(user=user)
+
+    @patch("items.views.Bookmark.objects.get_or_create")
+    def test_saving_records_the_status_at_save_time(self, get_or_create):
+        user = make_user(7)
+        item = Mock(status="lost")
+        bookmark = Mock()
+        get_or_create.return_value = (bookmark, True)
+        serializer = Mock(validated_data={"item": item})
+        view = BookmarkViewSet()
+        view.get_serializer = Mock(side_effect=[serializer, Mock(data={"id": "b1"})])
+
+        response = view.create(Mock(user=user, data={"item_id": "i1"}))
+
+        get_or_create.assert_called_once_with(
+            user=user, item=item, defaults={"saved_status": "lost"}
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data, {"id": "b1"})
+
+    @patch("items.views.Bookmark.objects.get_or_create")
+    def test_saving_twice_returns_the_existing_bookmark(self, get_or_create):
+        get_or_create.return_value = (Mock(), False)
+        view = BookmarkViewSet()
+        view.get_serializer = Mock(
+            side_effect=[Mock(validated_data={"item": Mock(status="found")}), Mock(data={})]
+        )
+
+        response = view.create(Mock(user=make_user(7), data={}))
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_only_open_reports_can_be_saved(self):
+        where = str(BookmarkSerializer().fields["item_id"].queryset.query.where)
+        self.assertIn("lost", where)
+        self.assertIn("found", where)
+        self.assertNotIn("returned", where)
+
+    def test_status_change_since_saving_is_flagged(self):
+        serializer = BookmarkSerializer()
+        cases = [
+            ("lost", "lost", False),
+            ("lost", "found", True),
+            ("found", "returned", True),
+            ("", "found", False),
+        ]
+        for saved, now, changed in cases:
+            with self.subTest(saved=saved, now=now):
+                bookmark = Mock(saved_status=saved, item=Mock(status=now))
+                self.assertEqual(serializer.get_status_changed(bookmark), changed)
+
+    def test_saved_items_never_include_private_details(self):
+        fields = set(BookmarkedItemSerializer().fields)
+        self.assertNotIn("reported_by", fields)
+        self.assertNotIn("storage_location", fields)
+        self.assertIn("status", fields)
+
+    def test_resolved_saved_items_have_no_photo_url(self):
+        serializer = BookmarkedItemSerializer(context={"request": RequestFactory().get("/")})
+        item = Mock(status="returned", photo_content_type="image/jpeg")
+        self.assertIsNone(serializer.get_photo_url(item))
 
 
 # ---------------------------------------------------------------------------

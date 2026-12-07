@@ -2,6 +2,12 @@ import { useEffect, useState } from "react"
 import { ItemPhoto } from "./PhotoField"
 import MyReports from "./MyReports"
 import {
+  fetchBookmarks,
+  removeBookmark,
+  saveBookmark,
+  SignedOutError,
+} from "./Bookmarks"
+import {
   createPickupAppointment,
   type PickupDraft,
 } from "./pickupAppointments"
@@ -106,6 +112,9 @@ function ReportSection({
   scheduledItemIds,
   hasPickupDraft,
   selectedPickupItemId,
+  bookmarkIds,
+  bookmarkBusyId,
+  onToggleBookmark,
 }: {
   title: string
   description: string
@@ -117,6 +126,10 @@ function ReportSection({
   scheduledItemIds: Set<string>
   hasPickupDraft: boolean
   selectedPickupItemId: string | null
+  /** Item ID -> bookmark ID for the items the user has saved. */
+  bookmarkIds: Map<string, string>
+  bookmarkBusyId: string | null
+  onToggleBookmark: (item: ReportItem) => void
 }) {
   return (
     <section className="overflow-hidden rounded-3xl border border-[#dce9e3] bg-white shadow-sm">
@@ -184,6 +197,30 @@ function ReportSection({
                     {item.id}
                   </code>
                 </div>
+                <button
+                  aria-pressed={bookmarkIds.has(item.id)}
+                  className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                    bookmarkIds.has(item.id)
+                      ? "bg-emerald-50 text-[#006747] hover:bg-emerald-100"
+                      : "border border-[#cbd8d2] text-[#334155] hover:bg-emerald-50"
+                  }`}
+                  disabled={bookmarkBusyId !== null}
+                  onClick={() => onToggleBookmark(item)}
+                  title={
+                    bookmarkIds.has(item.id)
+                      ? "Remove from Saved Items"
+                      : "Save to revisit later"
+                  }
+                  type="button"
+                >
+                  {bookmarkBusyId === item.id
+                    ? bookmarkIds.has(item.id)
+                      ? "Removing…"
+                      : "Saving…"
+                    : bookmarkIds.has(item.id)
+                      ? "★ Saved"
+                      : "☆ Save"}
+                </button>
                 {onSchedulePickup && item.inventory_status === "available" && (
                   <button
                     className="rounded-lg bg-[#006747] px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#00523a] disabled:cursor-not-allowed disabled:opacity-60"
@@ -247,6 +284,56 @@ export default function ReportsScreen({
   const [foundError, setFoundError] = useState<string | null>(null)
   const [isLoadingLost, setIsLoadingLost] = useState(true)
   const [isLoadingFound, setIsLoadingFound] = useState(true)
+  const [bookmarkIds, setBookmarkIds] = useState<Map<string, string>>(
+    () => new Map(),
+  )
+  const [bookmarkBusyId, setBookmarkBusyId] = useState<string | null>(null)
+  const [bookmarkError, setBookmarkError] = useState<string | null>(null)
+
+  // Which reports this user has saved. Signed-out users just see every
+  // report as unsaved; clicking Save tells them to sign in.
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchBookmarks(controller.signal)
+      .then((bookmarks) =>
+        setBookmarkIds(
+          new Map(bookmarks.map((bookmark) => [bookmark.itemId, bookmark.id])),
+        ),
+      )
+      .catch(() => {
+        // Not signed in or the server is unreachable: leave everything unsaved.
+      })
+    return () => controller.abort()
+  }, [])
+
+  async function toggleBookmark(item: ReportItem) {
+    setBookmarkBusyId(item.id)
+    setBookmarkError(null)
+    try {
+      const existingId = bookmarkIds.get(item.id)
+      if (existingId) {
+        await removeBookmark(existingId)
+        setBookmarkIds((current) => {
+          const next = new Map(current)
+          next.delete(item.id)
+          return next
+        })
+      } else {
+        const bookmark = await saveBookmark(item.id)
+        setBookmarkIds((current) => new Map(current).set(item.id, bookmark.id))
+      }
+    } catch (toggleError) {
+      setBookmarkError(
+        toggleError instanceof SignedOutError
+          ? "Sign in to save reports."
+          : toggleError instanceof Error
+            ? toggleError.message
+            : "Could not update your saved items.",
+      )
+    } finally {
+      setBookmarkBusyId(null)
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -393,6 +480,14 @@ export default function ReportsScreen({
           {appointmentError}
         </p>
       )}
+      {bookmarkError && (
+        <p
+          className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700"
+          role="alert"
+        >
+          {bookmarkError}
+        </p>
+      )}
       {appointmentMessage && (
         <p
           className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800"
@@ -492,6 +587,9 @@ export default function ReportsScreen({
               schedulingItemId={schedulingItemId}
               selectedPickupItemId={selectedPickupItemId}
               title={title}
+              bookmarkIds={bookmarkIds}
+              bookmarkBusyId={bookmarkBusyId}
+              onToggleBookmark={toggleBookmark}
             />
           )}
         </>
