@@ -231,11 +231,12 @@ def _building(location: str) -> str:
 def fallback_matches(lost_item, candidates) -> list[dict]:
     """Rule-based matching used when Claude can't answer.
 
-    Needs the same category plus at least one more matching detail (color,
-    words in the name, or building). Less clever than Claude, but it never
-    invents items and never fails.
+    Requires the same category and compares descriptive details, building, and
+    the gap between the lost and found dates.
     """
     lost_words = _words(lost_item.title)
+    lost_description = _words(lost_item.description)
+    lost_building = _building(lost_item.location)
     matches = []
     for item in candidates:
         if item.category != lost_item.category:
@@ -248,13 +249,19 @@ def fallback_matches(lost_item, candidates) -> list[dict]:
         if shared:
             score += 20
             reasons.append("similar name")
-        if _building(lost_item.location) and _building(lost_item.location) == _building(item.location):
+        if lost_building and lost_building != "not sure" and lost_building == _building(item.location):
             score += 10
             reasons.append("same building")
+        if len(lost_description & _words(item.description)) >= 2:
+            score += 15
+            reasons.append("similar description")
+        if lost_item.date and item.date and 0 <= (item.date - lost_item.date).days <= 3:
+            score += 10
+            reasons.append("found within three days")
         if score >= 70:
             matches.append({
                 "id": str(item.pk),
-                "score": score,
+                "score": min(score, 100),
                 "reason": "Basic match: " + ", ".join(reasons) + ".",
             })
     matches.sort(key=lambda match: match["score"], reverse=True)
