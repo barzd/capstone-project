@@ -182,6 +182,18 @@ class PickupAppointment(models.Model):
         return f"Pickup for {self.item_title} at {self.scheduled_at}"
 
 
+class ItemPassport(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    name = models.CharField(max_length=150)
+    category = models.CharField(max_length=100, blank=True)
+    serial_number = models.CharField(max_length=150, blank=True)
+    description = models.TextField(max_length=1000, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+
 class Bookmark(models.Model):
     """A report a signed-in user saved to revisit later (Saved Items tab)."""
 

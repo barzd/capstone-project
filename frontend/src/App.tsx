@@ -10,6 +10,7 @@ import Notifications from "./Notifications"
 import ReportsScreen from "./Reports"
 import ReportMapButton from "./ReportMapButton"
 import StaffAnalytics from "./StaffAnalytics"
+import ItemPassport from "./ItemPassport"
 import SavedItemsScreen from "./Bookmarks"
 import ItemCheckout from "./ItemCheckout"
 import PickupAppointmentForm from "./PickupAppointmentForm"
@@ -85,6 +86,7 @@ const sections: Section[] = [
         icon: imgBellRing,
       },
       { id: "bookmark-item", label: "Bookmark Item", icon: imgBookmark },
+      { id: "item-passport", label: "Item Passport", icon: imgPackageCheck },
       {
         id: "staff-chat",
         label: "Staff Chat",
@@ -433,8 +435,8 @@ function Sidebar({
 }) {
   return (
     <aside
-      className={`minimal-scrollbar min-h-0 w-full shrink-0 overflow-y-auto overscroll-contain border-b border-[#d1fae5] bg-white px-4 py-6 md:w-[280px] md:border-r md:border-b-0 ${
-        activeItem === "campus-map" ? "max-h-[35dvh] md:max-h-none" : ""
+      className={`min-h-0 w-full shrink-0 border-b border-[#d1fae5] bg-white px-4 py-6 md:w-[280px] md:border-r md:border-b-0 ${
+        activeItem === "campus-map" ? "minimal-scrollbar max-h-[35dvh] overflow-y-auto md:max-h-none" : ""
       }`}
     >
       <div className="flex flex-col gap-7">
@@ -2616,6 +2618,8 @@ export default function App() {
               onOpenMap={openReportMap}
               onBrowseReports={() => setActiveItem("report-list")}
             />
+          ) : activeItem === "item-passport" ? (
+            <ItemPassport />
           ) : activeItem === "notifications" ? (
             <Notifications onSchedule={() => selectPage("schedule-pickup")} />
           ) : activeItem === "how-it-works" || activeItem === "rules-safety" ? (
