@@ -8,6 +8,7 @@ import ChoiceField, {
 } from "./ChoiceField"
 import PhotoField, { ItemPhoto } from "./PhotoField"
 import AIMatches from "./AIMatches"
+import ReportMapButton from "./ReportMapButton"
 import {
   CAMPUS_LOCATIONS,
   ITEM_CATEGORIES,
@@ -255,10 +256,12 @@ function EditReportForm({
  * User stories: Report Management, Item Recovery Confirmation.
  */
 export default function MyReports({
+  onOpenMap,
   onChanged,
   onCountChange,
   onSchedulePickup,
 }: {
+  onOpenMap: (building: string) => void
   /** Called after an edit, delete, or recovery so other lists can refresh. */
   onChanged: () => void
   onCountChange: (count: number | null) => void
@@ -441,6 +444,7 @@ export default function MyReports({
                         .filter(Boolean)
                         .join(" · ")}
                     </p>
+                    <ReportMapButton location={report.location} onOpen={onOpenMap} />
                     {report.description && (
                       <p className="mt-2 whitespace-pre-wrap text-sm text-[#334155]">
                         {report.description}

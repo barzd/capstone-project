@@ -8,6 +8,7 @@ import LostItemReport from "./LostItemReport"
 import LostAndFoundGuide from "./LostAndFoundGuide"
 import Notifications from "./Notifications"
 import ReportsScreen from "./Reports"
+import ReportMapButton from "./ReportMapButton"
 import SavedItemsScreen from "./Bookmarks"
 import ItemCheckout from "./ItemCheckout"
 import PickupAppointmentForm from "./PickupAppointmentForm"
@@ -1127,8 +1128,10 @@ function formatResolvedWhen(date: Date | null): string {
 
 function ResolvedReportsScreen({
   onBrowseActiveReports,
+  onOpenMap,
 }: {
   onBrowseActiveReports: () => void
+  onOpenMap: (building: string) => void
 }) {
   const [filter, setFilter] = useState("All")
   const [items, setItems] = useState<ResolvedItem[]>([])
@@ -1317,6 +1320,7 @@ function ResolvedReportsScreen({
                       {report.location && <span>{report.location}</span>}
                       <span>{details.returnedTo}</span>
                     </div>
+                    <ReportMapButton location={report.location} onOpen={onOpenMap} />
                   </div>
                   <div className="flex items-center justify-between gap-4 sm:block sm:text-right">
                     <p className="font-['Figtree:SemiBold'] text-sm font-semibold text-[#334155]">
@@ -2327,10 +2331,19 @@ export default function App() {
   const [authError, setAuthError] = useState("")
   const [pickupDraft, setPickupDraft] = useState<PickupDraft | null>(null)
   const [pickupItemId, setPickupItemId] = useState<string | null>(null)
+  const [initialReportLocation, setInitialReportLocation] = useState<string>()
+  const [initialMapBuilding, setInitialMapBuilding] = useState<string>()
 
-  function selectPage(page: string) {
+  function selectPage(page: string, reportLocation?: string) {
     if (page === "schedule-pickup") setPickupItemId(null)
+    setInitialReportLocation(reportLocation)
+    setInitialMapBuilding(undefined)
     setActiveItem(page)
+  }
+
+  function openReportMap(building: string) {
+    setInitialMapBuilding(building)
+    setActiveItem("campus-map")
   }
   const [activeItem, setActiveItem] = useState(() => {
     if (checkoutItemId) return "checkout-item"
@@ -2504,6 +2517,8 @@ export default function App() {
             setIsLoggedIn(false)
             setPickupDraft(null)
             setPickupItemId(null)
+            setInitialReportLocation(undefined)
+            setInitialMapBuilding(undefined)
           }}
           onSelect={selectPage}
         />
@@ -2515,7 +2530,7 @@ export default function App() {
           }`}
         >
           {activeItem === "home" ? (
-            <HomeScreen onSelect={setActiveItem} />
+            <HomeScreen onSelect={selectPage} />
           ) : activeItem === "inventory" ? (
             <InventoryScreen />
           ) : activeItem === "campus-map" ? (
@@ -2526,12 +2541,13 @@ export default function App() {
                 </p>
               }
             >
-              <CampusMap />
+              <CampusMap key={initialMapBuilding} initialBuilding={initialMapBuilding} onReport={selectPage} />
             </Suspense>
           ) : activeItem === "report-lost" ? (
-            <LostItemReport />
+            <LostItemReport initialLocation={initialReportLocation} />
           ) : activeItem === "report-list" ? (
             <ReportsScreen
+              onOpenMap={openReportMap}
               initialType={
                 pickupDraft || pickupItemId ? "found" : "lost"
               }
@@ -2556,14 +2572,17 @@ export default function App() {
             />
           ) : activeItem === "report-found" ? (
             <FoundItemReport
-              onOpenInventory={() => setActiveItem("inventory")}
+              initialLocation={initialReportLocation}
+              onOpenInventory={() => selectPage("inventory")}
             />
           ) : activeItem === "recently-resolved" ? (
             <ResolvedReportsScreen
+              onOpenMap={openReportMap}
               onBrowseActiveReports={() => setActiveItem("report-list")}
             />
           ) : activeItem === "bookmark-item" ? (
             <SavedItemsScreen
+              onOpenMap={openReportMap}
               onBrowseReports={() => setActiveItem("report-list")}
             />
           ) : activeItem === "notifications" ? (

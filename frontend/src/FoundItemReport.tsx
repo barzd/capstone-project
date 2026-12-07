@@ -120,8 +120,10 @@ function getErrorMessage(payload: unknown, status: number): string {
 }
 
 function FoundItemReport({
+  initialLocation,
   onOpenInventory,
 }: {
+  initialLocation?: string
   onOpenInventory: () => void
 }) {
   // Changing the key after a successful submit clears every field.
@@ -385,6 +387,7 @@ function FoundItemReport({
           />
           <ChoiceField
             label="Location found"
+            defaultValue={formKey === 0 ? initialLocation : undefined}
             name="location"
             options={CAMPUS_LOCATIONS}
             otherLabel="Specify location"
