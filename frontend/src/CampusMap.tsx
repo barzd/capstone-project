@@ -220,9 +220,11 @@ function formatDate(value: string) {
 export default function CampusMap({
   initialBuilding = "",
   onReport,
+  reduceMotion,
 }: {
   initialBuilding?: string
   onReport: (page: "report-lost" | "report-found", building: string) => void
+  reduceMotion: boolean
 }) {
   const mapContainerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
@@ -242,7 +244,11 @@ export default function CampusMap({
     const building = campusBuildingLabels.find((label) => label.name === name)
     const map = mapRef.current
     if (building && map) {
-      map.easeTo({ center: building.coordinates, zoom: Math.max(map.getZoom(), 17) })
+      map.easeTo({
+        center: building.coordinates,
+        zoom: Math.max(map.getZoom(), 17),
+        animate: !reduceMotion,
+      })
     }
   }
 

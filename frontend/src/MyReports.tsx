@@ -9,6 +9,7 @@ import ChoiceField, {
 import PhotoField, { ItemPhoto } from "./PhotoField"
 import AIMatches from "./AIMatches"
 import ReportMapButton from "./ReportMapButton"
+import { useConfirmation } from "./ConfirmationDialog"
 import {
   CAMPUS_LOCATIONS,
   ITEM_CATEGORIES,
@@ -267,6 +268,7 @@ export default function MyReports({
   onCountChange: (count: number | null) => void
   onSchedulePickup: (report: MyReport) => void
 }) {
+  const confirm = useConfirmation()
   const [reports, setReports] = useState<MyReport[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -312,9 +314,12 @@ export default function MyReports({
 
   async function deleteReport(report: MyReport) {
     if (
-      !window.confirm(
-        `Delete your report for "${report.title}"?\n\nThis permanently removes the report and cannot be undone.`,
-      )
+      !(await confirm({
+        title: "Delete your report?",
+        message: `Your report for "${report.title}" will be permanently deleted.`,
+        confirmLabel: "Delete report",
+        destructive: true,
+      }))
     ) {
       return
     }
@@ -351,9 +356,11 @@ export default function MyReports({
   // students know it is no longer missing.
   async function markRecovered(report: MyReport) {
     if (
-      !window.confirm(
-        `Mark "${report.title}" as recovered?\n\nYour report will be closed and removed from the public Lost Items list.`,
-      )
+      !(await confirm({
+        title: "Mark item as recovered?",
+        message: `Your report for "${report.title}" will be closed and removed from the public Lost Items list.`,
+        confirmLabel: "Mark recovered",
+      }))
     ) {
       return
     }

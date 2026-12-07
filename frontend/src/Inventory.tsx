@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 import { ItemPhoto } from "./PhotoField"
 import ItemQRCode from "./ItemQRCode"
 import InventoryLabel from "./InventoryLabel"
+import { useConfirmation } from "./ConfirmationDialog"
 import CheckoutLog from "./CheckoutLog"
 import PickupAppointmentLog from "./PickupAppointmentLog"
 
@@ -211,6 +212,7 @@ function getCsrfToken(): string | null {
 }
 
 function InventoryScreen({ initialItemId }: { initialItemId?: string } = {}) {
+  const confirm = useConfirmation()
   const [selectedTab, setSelectedTab] =
     useState<"requests" | "found" | "checkouts" | "appointments">(initialItemId ? "found" : "requests")
   const [checkoutCount, setCheckoutCount] = useState<number | null>(null)
@@ -413,9 +415,12 @@ function InventoryScreen({ initialItemId }: { initialItemId?: string } = {}) {
 
   async function deleteLostItem(item: InventoryItem) {
     if (
-      !window.confirm(
-        `Delete the report for "${item.title}"? This cannot be undone.`,
-      )
+      !(await confirm({
+        title: "Delete lost report?",
+        message: `The report for "${item.title}" will be permanently deleted.`,
+        confirmLabel: "Delete report",
+        destructive: true,
+      }))
     ) {
       return
     }
@@ -480,9 +485,12 @@ function InventoryScreen({ initialItemId }: { initialItemId?: string } = {}) {
 
   async function deleteItem(item: InventoryItem) {
     if (
-      !window.confirm(
-        `Delete "${item.title}" from the inventory? This cannot be undone.`,
-      )
+      !(await confirm({
+        title: "Delete inventory item?",
+        message: `"${item.title}" will be permanently removed from inventory.`,
+        confirmLabel: "Delete item",
+        destructive: true,
+      }))
     ) {
       return
     }

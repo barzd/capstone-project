@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { API_BASE_URL } from "./api-base-url"
 import { ITEM_CATEGORIES } from "./reportOptions"
+import { useConfirmation } from "./ConfirmationDialog"
 
 type Passport = {
   id: string
@@ -38,6 +39,7 @@ async function passportRequest(url: string, options: RequestInit = {}) {
 }
 
 export default function ItemPassport() {
+  const confirm = useConfirmation()
   const [items, setItems] = useState<Passport[] | null>(null)
   const [editing, setEditing] = useState<Passport | null | undefined>(undefined)
   const [busy, setBusy] = useState(false)
@@ -283,11 +285,14 @@ export default function ItemPassport() {
                 <button
                   className="text-red-700 underline disabled:opacity-50"
                   disabled={busy || editing !== undefined}
-                  onClick={() => {
+                  onClick={async () => {
                     if (
-                      window.confirm(
-                        `Remove "${item.name}" from your Item Passport?`,
-                      )
+                      await confirm({
+                        title: "Remove registered item?",
+                        message: `"${item.name}" will be removed from your Item Passport.`,
+                        confirmLabel: "Remove item",
+                        destructive: true,
+                      })
                     )
                       void changeItem("DELETE", item)
                   }}
