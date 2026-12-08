@@ -348,3 +348,36 @@
 .theme-dark .account-username {
   color: #f1f5f3;
 }
+/* Item Passport: text colours missing from the dark-mode list above */
+.theme-dark .item-passport [class*='text-[#475569]'] {
+  color: #aab4bf;
+}
+
+.theme-dark .item-passport [class*='text-[#006747]'] {
+  color: #6ee7b7;
+}
+
+.theme-dark .item-passport li [class*='text-red-700'] {
+  color: #fca5a5;
+}
+
+.theme-dark .item-passport [class*='border-[#cbd8d2]'] {
+  border-color: #34414c;
+}
+
+.theme-dark .item-passport select,
+.theme-dark .item-passport input,
+.theme-dark .item-passport textarea {
+  background-color: #161d24;
+  color: #f1f5f3;
+  color-scheme: dark;
+}
+
+.theme-dark .item-passport option {
+  background-color: #161d24;
+  color: #f1f5f3;
+}
+
+.theme-dark .item-passport {
+  color: #f1f5f3;
+}
