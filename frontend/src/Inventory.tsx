@@ -2,6 +2,7 @@ import { API_BASE_URL } from "./api-base-url"
 import { useEffect, useState } from "react"
 import { ItemPhoto } from "./PhotoField"
 import ItemQRCode from "./ItemQRCode"
+import InventoryLabel from "./InventoryLabel"
 import CheckoutLog from "./CheckoutLog"
 import PickupAppointmentLog from "./PickupAppointmentLog"
 
@@ -209,13 +210,13 @@ function getCsrfToken(): string | null {
   return cookie ? cookie.slice("csrftoken=".length) : null
 }
 
-function InventoryScreen() {
+function InventoryScreen({ initialItemId }: { initialItemId?: string } = {}) {
   const [selectedTab, setSelectedTab] =
-    useState<"requests" | "found" | "checkouts" | "appointments">("requests")
+    useState<"requests" | "found" | "checkouts" | "appointments">(initialItemId ? "found" : "requests")
   const [checkoutCount, setCheckoutCount] = useState<number | null>(null)
   const [appointmentCount, setAppointmentCount] = useState<number | null>(null)
   const [items, setItems] = useState<InventoryItem[]>([])
-  const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(initialItemId ?? null)
   const [lostItems, setLostItems] = useState<InventoryItem[]>([])
   const [selectedSortOptions, setSelectedSortOptions] =
     useState<Set<SortOption>>(() => new Set())
@@ -887,6 +888,7 @@ function InventoryScreen() {
                   size={176}
                   title={selectedItem.title}
                 />
+                <InventoryLabel id={selectedItem.id} title={selectedItem.title} />
                 <button
                   className="rounded-lg border border-[#cbd8d2] bg-white px-3 py-1.5 text-sm font-semibold text-[#334155] hover:bg-emerald-50"
                   onClick={() => setSelectedItemId(null)}
@@ -896,6 +898,12 @@ function InventoryScreen() {
                 </button>
               </div>
             </section>
+          )}
+
+          {selectedItemId && selectedItemId === initialItemId && !selectedItem && !isLoading && !error && (
+            <p className="border-b border-[#dce9e3] px-6 py-4 text-sm text-[#475569]" role="status">
+              No found inventory record matches this label.
+            </p>
           )}
 
           {error ? (

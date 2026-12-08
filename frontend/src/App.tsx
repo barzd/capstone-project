@@ -2346,6 +2346,7 @@ export default function App() {
   const checkoutItemId =
     searchParams.get("checkout") ?? searchParams.get("claim")
   const returningFromAdmin = searchParams.get("admin_inventory") === "1"
+  const inventoryItemId = searchParams.get("inventory_item") || undefined
   const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [username, setUsername] = useState<string | null>(null)
   const [canAccessStaff, setCanAccessStaff] = useState(false)
@@ -2369,7 +2370,7 @@ export default function App() {
   }
   const [requestedPage, setActiveItem] = useState(() => {
     if (checkoutItemId) return "checkout-item"
-    if (returningFromAdmin) return "inventory"
+    if (returningFromAdmin || inventoryItemId) return "inventory"
     const savedPage = localStorage.getItem("fsc-active-page")
     return savedPage && persistentPageIds.has(savedPage) ? savedPage : "home"
   })
@@ -2420,7 +2421,7 @@ export default function App() {
         setCanAccessStaff(account.canAccessStaff)
         setIsLoggedIn(true)
         if (authReturn === "google") {
-          setActiveItem(checkoutItemId ? "checkout-item" : "home")
+          setActiveItem(checkoutItemId ? "checkout-item" : inventoryItemId ? "inventory" : "home")
         }
       } catch (error) {
         if (controller.signal.aborted) return
@@ -2446,7 +2447,7 @@ export default function App() {
 
     void checkDjangoSession()
     return () => controller.abort()
-  }, [authReturn, checkoutItemId, returningFromAdmin])
+  }, [authReturn, checkoutItemId, inventoryItemId, returningFromAdmin])
 
   useEffect(() => {
     localStorage.setItem("fsc-dark-mode", String(darkMode))
@@ -2560,10 +2561,14 @@ export default function App() {
               : "items-start p-5 sm:p-8 lg:p-10"
           }`}
         >
-          {activeItem === "home" ? (
+          {inventoryItemId && requestedPage === "inventory" && !canAccessStaff ? (
+            <p className="text-sm text-[#475569]" role="status">
+              Sign in with an administrator account to open this inventory label.
+            </p>
+          ) : activeItem === "home" ? (
             <HomeScreen onSelect={selectPage} />
           ) : activeItem === "inventory" ? (
-            <InventoryScreen />
+            <InventoryScreen initialItemId={inventoryItemId} />
           ) : activeItem === "analytics" ? (
             <StaffAnalytics />
           ) : activeItem === "campus-map" ? (
