@@ -67,7 +67,13 @@ function today(): string {
   return `${currentDate.getFullYear()}-${month}-${day}`
 }
 
-export default function ItemCheckout({ itemId }: { itemId: string }) {
+export default function ItemCheckout({
+  itemId,
+  onStaffSignIn,
+}: {
+  itemId: string
+  onStaffSignIn: () => void
+}) {
   const [item, setItem] = useState<CheckoutItem | null>(null)
   const [checkedOutDate, setCheckedOutDate] = useState(today)
   const [isLoading, setIsLoading] = useState(true)
@@ -128,11 +134,20 @@ export default function ItemCheckout({ itemId }: { itemId: string }) {
     setError(null)
 
     try {
+      const csrfResponse = await fetch(`${apiBaseUrl}/api/auth/csrf/`, {
+        credentials: "include",
+      })
+      const csrf = await csrfResponse.json()
+      if (!csrfResponse.ok || typeof csrf?.csrfToken !== "string") {
+        throw new Error("Could not verify this request. Refresh and try again.")
+      }
       const response = await fetch(`${apiBaseUrl}/api/checkouts/`, {
         method: "POST",
+        credentials: "include",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
+          "X-CSRFToken": csrf.csrfToken,
         },
         body: JSON.stringify({
           item_id: item.id,
@@ -141,6 +156,9 @@ export default function ItemCheckout({ itemId }: { itemId: string }) {
         }),
       })
 
+      if (response.status === 401 || response.status === 403) {
+        throw new Error("A staff account must be signed in to record this checkout.")
+      }
       const payload: unknown = await response.json()
       if (!response.ok) {
         throw new Error(
@@ -173,9 +191,17 @@ export default function ItemCheckout({ itemId }: { itemId: string }) {
           Record a checkout
         </h1>
         <p className="mt-2 text-sm leading-6 text-[#64748b]">
-          Enter your name and the date you checked out this item. This
-          information is only available to staff.
+          Staff must sign in to record the recipient’s name and checkout date.
         </p>
+        {!isSubmitted && (
+          <button
+            className="mt-3 text-sm font-semibold text-[#006747] underline"
+            onClick={onStaffSignIn}
+            type="button"
+          >
+            Staff sign-in
+          </button>
+        )}
 
         {error && (
           <p

@@ -140,6 +140,12 @@ class ItemCheckout(models.Model):
 
     class Meta:
         ordering = ["-recorded_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["item"],
+                name="unique_checkout_per_linked_item",
+            ),
+        ]
 
     def __str__(self):
         return f"Checkout for {self.item_title} by {self.name}"

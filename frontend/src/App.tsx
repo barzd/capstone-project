@@ -2282,6 +2282,7 @@ export default function App() {
   const returningFromAdmin = searchParams.get("admin_inventory") === "1"
   const inventoryItemId = searchParams.get("inventory_item") || undefined
   const [isLoggedIn, setIsLoggedIn] = useState(false)
+  const [checkoutSignIn, setCheckoutSignIn] = useState(false)
   const [username, setUsername] = useState<string | null>(null)
   const [canAccessStaff, setCanAccessStaff] = useState(false)
   const [authError, setAuthError] = useState("")
@@ -2437,13 +2438,16 @@ export default function App() {
     return (
       <div className={`min-h-screen bg-[#f8faf9] p-5 sm:p-8 lg:p-10 ${darkMode ? "theme-dark" : ""}`}>
         <div className="mx-auto w-full max-w-3xl">
-          <ItemCheckout itemId={checkoutItemId} />
+          <ItemCheckout
+            itemId={checkoutItemId}
+            onStaffSignIn={() => setCheckoutSignIn(true)}
+          />
         </div>
       </div>
     )
   }
 
-  if (!isLoggedIn) {
+  if (!isLoggedIn || checkoutSignIn) {
     return (
       <div className={darkMode ? "theme-dark" : undefined}>
         <LoginScreen

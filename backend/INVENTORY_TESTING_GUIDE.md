@@ -137,8 +137,8 @@ and refresh the Inventory view.
 
 Each found-item QR contains a link to a public checkout form. Since phone
 scanning is not working yet, you can open that link directly in a browser on
-the computer running the frontend. The student enters their name and checkout
-date without signing in. Each found item can have only one checkout record, so
+the computer running the frontend. A superuser signs in to record the recipient’s name
+and checkout date. Each found item can have only one checkout record, so
 use a new test item for each run.
 
 To try the flow:
@@ -160,7 +160,7 @@ To try the flow:
 
    For example, an item ID of `abc123` gives
    `http://127.0.0.1:5173/?checkout=abc123`.
-5. Enter a test name and checkout date, then submit. The page should confirm
+5. Use **Staff sign-in** if needed. Enter a test name and checkout date, then submit. The page should confirm
    that the checkout was recorded.
 6. In the staff app, open **Inventory → Checkouts**. Verify that the entry
    shows the test name, checkout date, and item name.

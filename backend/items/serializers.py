@@ -25,8 +25,11 @@ class ItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Item
-        # The raw photo bytes are never sent in JSON responses.
-        exclude = ["reported_by", "photo_content_type", "photo_version"]
+        fields = [
+            "id", "title", "description", "category", "color", "location",
+            "status", "date", "created_at", "inventory_status", "inventory_date",
+            "resolved_at", "resolved_via", "photo", "photo_url",
+        ]
 
     def validate_photo(self, upload):
         return read_photo_upload(upload)
@@ -107,6 +110,9 @@ class MyReportSerializer(LostItemSerializer):
 
 
 class FoundItemCreateSerializer(ItemSerializer):
+    storage_location = serializers.CharField(
+        max_length=200, allow_blank=True, required=False, write_only=True,
+    )
     matched_lost_item_id = serializers.PrimaryKeyRelatedField(
         source="matched_lost_item",
         queryset=Item.objects.filter(status="lost"),
@@ -115,7 +121,7 @@ class FoundItemCreateSerializer(ItemSerializer):
     )
 
     class Meta(ItemSerializer.Meta):
-        pass
+        fields = [*ItemSerializer.Meta.fields, "storage_location", "matched_lost_item_id"]
 
     def create(self, validated_data):
         matched_lost_item = validated_data.pop("matched_lost_item", None)
@@ -135,7 +141,10 @@ class StaffItemSerializer(ItemSerializer):
     reported_by_email = serializers.SerializerMethodField()
 
     class Meta(ItemSerializer.Meta):
-        pass
+        fields = [
+            *ItemSerializer.Meta.fields, "storage_location",
+            "reported_by_username", "reported_by_email",
+        ]
 
     def get_reported_by_username(self, item):
         return item.reported_by.username if item.reported_by else None

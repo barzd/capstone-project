@@ -13,7 +13,6 @@ type Match = {
   color: string
   location: string
   date: string
-  storage_location: string
   photo_url: string | null
   match_score: number
   match_reason: string
@@ -33,7 +32,6 @@ function parseMatch(record: unknown): Match {
     color: text(r, "color"),
     location: text(r, "location"),
     date: text(r, "date"),
-    storage_location: text(r, "storage_location"),
     photo_url: typeof r.photo_url === "string" ? r.photo_url : null,
     match_score: typeof r.match_score === "number" ? r.match_score : 0,
     match_reason: text(r, "match_reason"),
@@ -140,11 +138,6 @@ export default function AIMatches({ reportId }: { reportId: string }) {
                       .join(" · ")}
                   </p>
                   <p className="mt-2 text-sm text-[#334155]">{match.match_reason}</p>
-                  {match.storage_location && (
-                    <p className="mt-1 text-sm text-[#334155]">
-                      Held at: <strong>{match.storage_location}</strong>
-                    </p>
-                  )}
                 </div>
               </li>
             )

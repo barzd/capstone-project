@@ -283,6 +283,7 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     actor Recipient as Item recipient
+    actor Staff as Staff member
     participant UI as React checkout form
     participant API as Django REST API
     participant DB as MongoDB Atlas
@@ -295,13 +296,12 @@ sequenceDiagram
         UI-->>Recipient: Show that the item was already checked out
     else Item is available for checkout
         API-->>UI: Return checkout item details
-        Recipient->>UI: Submit name and checkout date
+        Staff->>UI: Sign in and submit recipient name and checkout date
         UI->>API: POST /api/checkouts/
-        API->>DB: Validate item eligibility and check for an existing checkout
-        API->>DB: Mark inventory claimed and record checkout resolution
-        API->>DB: Save the checkout with the item ID and title
+        API->>API: Verify staff session and CSRF token
+        API->>DB: Save the unique checkout and mark the item claimed in one transaction
         API-->>UI: 201 Created with checkout receipt
-        UI-->>Recipient: Show checkout confirmation
+        UI-->>Staff: Show checkout confirmation
     end
 ```
 
@@ -401,11 +401,11 @@ The workflow lives in [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.ym
 | **Dependencies** | Installs backend packages (`pip install -r requirements.txt`) and frontend packages (`npm ci`), then caches them for the next stages. |
 | **Test** | Runs `manage.py check` and the Django test suite (`python manage.py test items`), then builds the React frontend (`npm run build`) to catch compile errors. AI responses are **mocked** in every unit test, and the job runs with an empty `ANTHROPIC_API_KEY`, so tests never call the real API. |
 | **Eval** | On pull requests to `main` (plus a weekly scheduled run and manual runs), runs the LLM evaluation suite (`python -m evals.run`) against the real Claude API. **Fails the pipeline if any check is below its threshold.** See [Evaluation Suite](#evaluation-suite). |
-| **Deploy** | On pushes to `main` only (after Test passes), builds the frontend and publishes it to **GitHub Pages**: https://barzd.github.io/capstone-project/ |
+| **Deploy** | For pushes to `main` and manual runs on `main` after tests pass, builds the frontend, triggers the Render backend deployment, and uploads the frontend to Cloudflare Pages. |
 
 Each stage only runs if the one before it passed. Pull requests run Setup, Dependencies, Test, and Eval; Deploy is skipped until the code is merged. Pushes to `main` skip Eval (it already passed on the pull request) and run Deploy.
 
-> **Note:** GitHub Pages hosts the frontend only. The Django backend and MongoDB run locally (see *Getting Started*), so features that need the backend (login, reports) work when running the app locally.
+The deployed frontend forwards API requests to Django on Render, which uses MongoDB Atlas. See the [backend deployment guide](backend/README.md) for configuration.
 
 ---
 

@@ -29,6 +29,9 @@ Events tab for the backend result. The hook confirms that Render accepted the re
    | `ALLOWED_HOSTS` | `capstone-project-lwov.onrender.com,lostandfound-770.pages.dev` |
    | `CORS_ALLOWED_ORIGINS` | `https://lostandfound-770.pages.dev` |
    | `DJANGO_USE_X_FORWARDED_HOST` | `true` |
+   | `RATE_LIMIT_REDIS_URL` | Shared Redis URL for password-reset and AI request limits across workers. Without it, limits apply per process. |
+
+   Configure SMTP using the [password reset setup guide](FORGOT_PASSWORD_SETUP.md) to enable reset emails in production.
 
 2. Use the existing Cloudflare Pages project with production branch `main`.
    The workflow bundles the Pages Function with the frontend. It forwards Django
