@@ -381,3 +381,7 @@
 .theme-dark .item-passport {
   color: #f1f5f3;
 }
+
+.theme-dark main [role="status"][class*='text-[#475569]'] {
+  color: #aab4bf;
+}
