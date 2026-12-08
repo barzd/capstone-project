@@ -121,7 +121,7 @@ export default function ItemPassport() {
   }
 
   return (
-    <section className="w-full max-w-5xl space-y-5">
+    <section className="item-passport w-full max-w-5xl space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-[#004f3a] p-7 text-white sm:p-9">
         <div>
           <h1 className="text-3xl font-bold sm:text-4xl">
