@@ -126,6 +126,187 @@ flowchart TB
 
 ---
 
+## UML Class and Sequence Diagrams
+
+### Domain class diagram
+
+The diagram shows the main Django models. Multiplicities describe stored relationships, including optional links on historical records.
+
+```mermaid
+classDiagram
+    class User {
+        +string username
+        +string email
+        +bool is_superuser
+    }
+    class Item {
+        +string title
+        +string category
+        +string location
+        +date date
+        +string status
+        +string inventory_status
+        +string storage_location
+        +bytes photo
+        +datetime resolved_at
+        +string resolved_via
+        +mark_resolved(via)
+    }
+    class ItemClaim {
+        +string item_identifier
+        +string identifying_details
+        +string status
+        +datetime submitted_at
+        +datetime reviewed_at
+    }
+    class ItemCheckout {
+        +string item_identifier
+        +string item_title
+        +string name
+        +date checked_out_date
+        +datetime recorded_at
+    }
+    class PickupAppointment {
+        +string item_identifier
+        +datetime scheduled_at
+        +string pickup_location
+        +string status
+    }
+    class Bookmark {
+        +string saved_status
+        +datetime created_at
+    }
+
+    User "0..1" <-- "0..*" Item : reported_by
+    User "1" <-- "0..*" ItemClaim : claimed_by
+    User "0..1" <-- "0..*" ItemClaim : reviewed_by
+    Item "0..1" <-- "0..*" ItemClaim : item
+    Item "0..1" <-- "0..*" ItemCheckout : item
+    Item "0..1" <-- "0..*" PickupAppointment : item
+    User "1" <-- "0..*" PickupAppointment : scheduled_by
+    User "1" <-- "0..*" Bookmark : user
+    Item "1" <-- "0..*" Bookmark : item
+```
+
+### Submit a lost or found report
+
+```mermaid
+sequenceDiagram
+    actor Reporter as Signed-in reporter
+    participant UI as React report form
+    participant API as Django REST API
+    participant DB as MongoDB Atlas
+
+    Reporter->>UI: Submit item details and optional photo
+    alt Lost item
+        UI->>API: POST /api/lost-items/
+        API->>API: Validate the report and identify the reporter
+        API->>DB: Save an item with status lost
+    else New found item
+        UI->>API: POST /api/inventory/
+        API->>API: Validate the report and identify the reporter
+        API->>DB: Save a found item as available inventory
+    end
+    DB-->>API: Saved item
+    API-->>UI: 201 Created with item details
+    UI-->>Reporter: Show submission confirmation
+```
+
+### Request AI matches for a lost item
+
+```mermaid
+sequenceDiagram
+    actor Owner as Report owner
+    participant UI as React AI Matches screen
+    participant API as Django REST API
+    participant DB as MongoDB Atlas
+    participant AI as Anthropic Claude
+
+    Owner->>UI: Open matches for a lost report
+    UI->>API: GET /api/lost-items/{id}/matches/
+    API->>DB: Load the lost report
+    API->>API: Check report ownership or superuser access
+    API->>DB: Load up to 200 available found items
+    API->>API: Shortlist candidates for matching
+    alt Candidates available and Claude configured
+        API->>AI: Request item match suggestions
+        alt Valid AI response
+            AI-->>API: Match suggestions
+        else AI request fails or response is invalid
+            API->>API: Run rule-based matching
+        end
+    else Candidates available and Claude is unconfigured
+        API->>API: Run rule-based matching
+    else No candidates are available
+        API->>API: Return an empty suggestion list
+    end
+    API-->>UI: Suggestions and match source
+    UI-->>Owner: Show suggested items or an empty result
+```
+
+### Schedule and confirm an item pickup
+
+```mermaid
+sequenceDiagram
+    actor Student as Signed-in student
+    actor Staff as Staff member
+    participant UI as React frontend
+    participant API as Django REST API
+    participant DB as MongoDB Atlas
+
+    Student->>UI: Submit pickup name, date, time, and location
+    UI->>API: POST /api/pickup-appointments/
+    API->>API: Validate the request and identify the scheduler
+    API->>DB: Save the scheduled appointment and item reference
+    API-->>UI: 201 Created with appointment receipt
+    UI-->>Student: Show pickup details
+
+    Staff->>UI: Open the pickup log
+    UI->>API: GET /api/pickup-appointments/
+    API->>DB: Read scheduled and confirmed appointments
+    API-->>UI: Return appointment list
+    Staff->>UI: Confirm pickup after handoff
+    UI->>API: POST /api/pickup-appointments/{id}/confirm/
+    API->>API: Check superuser access and appointment status
+    opt Appointment is scheduled
+        opt Linked item is still marked found
+            API->>DB: Mark the item returned and inventory claimed
+        end
+        API->>DB: Mark the appointment confirmed
+    end
+    API-->>UI: Return confirmed appointment
+    UI-->>Staff: Show confirmed status
+```
+
+### Check out an item using its QR code
+
+```mermaid
+sequenceDiagram
+    actor Recipient as Item recipient
+    participant UI as React checkout form
+    participant API as Django REST API
+    participant DB as MongoDB Atlas
+
+    Recipient->>UI: Scan the inventory QR code to open checkout
+    UI->>API: GET /api/inventory/{id}/checkout-info/
+    API->>DB: Look up the item and any existing checkout
+    alt Checkout already recorded
+        API-->>UI: 409 Conflict
+        UI-->>Recipient: Show that the item was already checked out
+    else Item is available for checkout
+        API-->>UI: Return checkout item details
+        Recipient->>UI: Submit name and checkout date
+        UI->>API: POST /api/checkouts/
+        API->>DB: Validate item eligibility and check for an existing checkout
+        API->>DB: Mark inventory claimed and record checkout resolution
+        API->>DB: Save the checkout with the item ID and title
+        API-->>UI: 201 Created with checkout receipt
+        UI-->>Recipient: Show checkout confirmation
+    end
+```
+
+---
+
 ## Test Plan
 
 We will use **four categories of testing**: unit, integration, system (end-to-end), and usability.
