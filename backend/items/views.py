@@ -1,15 +1,18 @@
 from rest_framework import mixins, serializers, viewsets
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import PermissionDenied, Throttled, ValidationError
 from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.decorators import action, api_view, parser_classes, permission_classes
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from datetime import timedelta
 
+from django.db import IntegrityError
 from django.db.models import Q
+from django_mongodb_backend.transaction import atomic
 from django.utils.decorators import method_decorator
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
+from config.rate_limits import exceeds_rate
 from . import ai
 from .models import Bookmark, Item, ItemCheckout, PickupAppointment
 from .photos import photo_response, read_photo_upload
@@ -134,6 +137,8 @@ class LostItemViewSet(viewsets.ModelViewSet):
         invalid output, rule-based matching is used instead ("source": "fallback").
         """
         lost_item = self.get_object()  # runs the owner-or-superuser check
+        if exceeds_rate("ai-matches", request.user.pk, 20, 3600):
+            raise Throttled()
         found_items = list(
             Item.objects.filter(status="found", inventory_status="available")
             .defer("photo")
@@ -275,11 +280,7 @@ class ItemCheckoutViewSet(
     viewsets.GenericViewSet,
 ):
     queryset = ItemCheckout.objects.all().order_by("-recorded_at")
-
-    def get_permissions(self):
-        if self.action == "create":
-            return [AllowAny()]
-        return [IsSuperUser()]
+    permission_classes = [IsSuperUser]
 
     def get_serializer_class(self):
         if self.action == "create":
@@ -290,13 +291,18 @@ class ItemCheckoutViewSet(
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         item = serializer.validated_data["item"]
-        item.inventory_status = "claimed"
-        item.mark_resolved("checkout")
-        item.save(update_fields=["inventory_status", "resolved_at", "resolved_via"])
-        serializer.save(
-            item_identifier=str(item.pk),
-            item_title=item.title,
-        )
+        try:
+            with atomic():
+                serializer.save(item_identifier=str(item.pk), item_title=item.title)
+                item.inventory_status = "claimed"
+                item.mark_resolved("checkout")
+                item.save(update_fields=["inventory_status", "resolved_at", "resolved_via"])
+        except IntegrityError:
+            if not ItemCheckout.objects.filter(item=item).exists():
+                raise
+            return Response(
+                {"detail": "This item already has a checkout record."}, status=409,
+            )
         return Response(
             ItemCheckoutReceiptSerializer(serializer.instance).data,
             status=201,
@@ -449,6 +455,8 @@ def describe_photo(request):
     POST a multipart form with a "photo" field. Nothing is saved; the
     suggestions are only used to pre-fill the Report Found Item form.
     """
+    if exceeds_rate("ai-photo", request.user.pk, 30, 3600):
+        raise Throttled()
     upload = request.FILES.get("photo")
     if upload is None:
         raise ValidationError({"photo": "Please attach a photo."})

@@ -11,7 +11,7 @@ The project includes a Forgot Password feature that allows users to reset their 
 
 ### Testing without email (default)
 
-If `EMAIL_HOST` is not set, no email is sent. Instead, the reset link is printed
+When `DJANGO_DEBUG=true` and `EMAIL_HOST` is unset, the reset link is printed
 in the terminal running `python manage.py runserver`, under
 `[Testing mode - no email sent]`. Copy it into your browser to finish the reset. **IT IS THE FIRST LINK, NOT THE SECOND ONE. THIS ONLY APPEARS FOR TESTING PURPOSES**
 

@@ -2420,6 +2420,7 @@ export default function App() {
     searchParams.get("checkout") ?? searchParams.get("claim")
   const returningFromAdmin = searchParams.get("admin_inventory") === "1"
   const [isLoggedIn, setIsLoggedIn] = useState(false)
+  const [checkoutSignIn, setCheckoutSignIn] = useState(false)
   const [username, setUsername] = useState<string | null>(null)
   const [authError, setAuthError] = useState("")
   const [pickupDraft, setPickupDraft] = useState<PickupDraft | null>(null)
@@ -2527,17 +2528,20 @@ export default function App() {
     localStorage.setItem("fsc-font-size", fontSize)
   }, [fontSize])
 
-  if (checkoutItemId) {
+  if (checkoutItemId && !checkoutSignIn) {
     return (
       <div className="min-h-screen bg-[#f8faf9] p-5 sm:p-8 lg:p-10">
         <div className="mx-auto w-full max-w-3xl">
-          <ItemCheckout itemId={checkoutItemId} />
+          <ItemCheckout
+            itemId={checkoutItemId}
+            onStaffSignIn={() => setCheckoutSignIn(true)}
+          />
         </div>
       </div>
     )
   }
 
-  if (!isLoggedIn) {
+  if (!isLoggedIn || checkoutSignIn) {
     return (
       <LoginScreen
         error={authError}
@@ -2547,6 +2551,7 @@ export default function App() {
               setUsername(currentUsername)
               setAuthError("")
               setIsLoggedIn(true)
+              setCheckoutSignIn(false)
             })
             .catch(() => {
               setAuthError("Could not verify your session with Django. Please sign in again.")

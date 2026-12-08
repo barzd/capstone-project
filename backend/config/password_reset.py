@@ -14,6 +14,8 @@ from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
+from .rate_limits import exceeds_rate
+
 User = get_user_model()
 logger = logging.getLogger(__name__)
 
@@ -22,9 +24,10 @@ GENERIC_MESSAGE = "If that email is registered, a reset link has been sent."
 
 def _body(request):
     try:
-        return json.loads(request.body or "{}")
-    except json.JSONDecodeError:
-        return {}
+        data = json.loads(request.body or "{}")
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def _frontend_url():
@@ -56,7 +59,19 @@ def _connection():
 @csrf_exempt
 @require_POST
 def forgot_password(request):
-    email = (_body(request).get("email") or "").strip()
+    if exceeds_rate("forgot-ip", request.META.get("REMOTE_ADDR", ""), 20, 3600):
+        return JsonResponse({"error": "Too many requests. Try again later."}, status=429)
+    data = _body(request)
+    if data is None or not isinstance(data.get("email"), str):
+        return JsonResponse({"error": "Enter a valid email address."}, status=400)
+    email = data["email"].strip()
+    if not email or len(email) > 254:
+        return JsonResponse({"error": "Enter a valid email address."}, status=400)
+    if exceeds_rate("forgot-email", email.casefold(), 3, 3600):
+        return JsonResponse({"message": GENERIC_MESSAGE})
+    if not settings.DEBUG and not os.environ.get("EMAIL_HOST"):
+        logger.error("Password reset email is unavailable. Configure EMAIL_HOST.")
+        return JsonResponse({"message": GENERIC_MESSAGE})
     user = (
         User.objects.filter(email__iexact=email, is_active=True).first()
         if email
@@ -104,11 +119,15 @@ def forgot_password(request):
 @csrf_exempt
 @require_POST
 def reset_password(request):
+    if exceeds_rate("reset-ip", request.META.get("REMOTE_ADDR", ""), 30, 900):
+        return JsonResponse({"error": "Too many requests. Try again later."}, status=429)
     data = _body(request)
-    uid = data.get("uid") or ""
-    token = data.get("token") or ""
-    password = data.get("password") or ""
     invalid = {"error": "This reset link is invalid or has expired."}
+    if data is None or any(
+        not isinstance(data.get(field), str) for field in ("uid", "token", "password")
+    ):
+        return JsonResponse(invalid, status=400)
+    uid, token, password = data["uid"], data["token"], data["password"]
 
     try:
         user = User.objects.get(pk=force_str(urlsafe_base64_decode(uid)))

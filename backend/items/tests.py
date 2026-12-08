@@ -1,17 +1,22 @@
+import os
 from datetime import date, datetime, timedelta, timezone as dt_timezone
 from unittest.mock import MagicMock, Mock, patch
 
 from bson import ObjectId
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.cache import cache
 from django.http import Http404
+from django.db import IntegrityError
 from django.db.models import Q
-from django.test import RequestFactory, SimpleTestCase
+from django.test import RequestFactory, SimpleTestCase, override_settings
 from django.urls import resolve, reverse
 from django.utils import timezone as djtimezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.test import APIRequestFactory, force_authenticate
+
+from config.password_reset import forgot_password, reset_password
 
 from items import ai
 from items.models import Item, PickupAppointment
@@ -227,15 +232,20 @@ class InventoryViewSetTests(SimpleTestCase):
 
 
 class ItemCheckoutViewSetTests(SimpleTestCase):
-    def test_public_checkout_submission_and_staff_only_log(self):
-        create_view = ItemCheckoutViewSet()
-        create_view.action = "create"
-        self.assertIsInstance(create_view.get_permissions()[0], AllowAny)
-
-        for action in ("list", "destroy"):
+    def test_checkout_submission_and_log_require_staff(self):
+        for action in ("create", "list", "destroy"):
             staff_view = ItemCheckoutViewSet()
             staff_view.action = action
             self.assertIsInstance(staff_view.get_permissions()[0], IsSuperUser)
+
+    def test_anonymous_and_nonstaff_checkout_is_rejected(self):
+        view = ItemCheckoutViewSet.as_view({"post": "create"})
+        factory = APIRequestFactory()
+        request = factory.post("/api/checkouts/", {}, format="json")
+        self.assertEqual(view(request).status_code, 403)
+        request = factory.post("/api/checkouts/", {}, format="json")
+        force_authenticate(request, user=Mock(is_authenticated=True, is_superuser=False))
+        self.assertEqual(view(request).status_code, 403)
 
     def test_checkout_form_and_staff_log_expose_only_required_fields(self):
         self.assertEqual(
@@ -277,8 +287,9 @@ class ItemCheckoutViewSetTests(SimpleTestCase):
         ):
             serializer.validate({"item": Mock()})
 
+    @patch("items.views.atomic")
     @patch("items.views.ItemCheckoutReceiptSerializer")
-    def test_checkout_records_item_snapshot_and_marks_item_claimed(self, receipt):
+    def test_checkout_records_item_snapshot_and_marks_item_claimed(self, receipt, atomic):
         item = Mock(pk="item-123", title="Blue water bottle")
         serializer = Mock(
             validated_data={"item": item},
@@ -302,6 +313,65 @@ class ItemCheckoutViewSetTests(SimpleTestCase):
             item_identifier="item-123",
             item_title="Blue water bottle",
         )
+
+    @patch("items.views.atomic")
+    @patch("items.views.ItemCheckout.objects.filter")
+    def test_concurrent_checkout_conflict_does_not_change_inventory(self, existing, atomic):
+        existing.return_value.exists.return_value = True
+        item = Mock(pk="item-123", title="Blue water bottle")
+        serializer = Mock(validated_data={"item": item})
+        serializer.save.side_effect = IntegrityError
+        view = ItemCheckoutViewSet()
+        view.get_serializer = Mock(return_value=serializer)
+
+        response = view.create(Mock(data={}))
+
+        self.assertEqual(response.status_code, 409)
+        item.save.assert_not_called()
+
+    def test_storage_location_is_staff_only_on_read(self):
+        self.assertNotIn("storage_location", ItemSerializer().fields)
+        self.assertTrue(FoundItemCreateSerializer().fields["storage_location"].write_only)
+        self.assertIn("storage_location", StaffItemSerializer().fields)
+
+
+@override_settings(CACHES={"default": {
+    "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+    "LOCATION": "password-reset-security-tests",
+}})
+class PasswordResetSecurityTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.factory = RequestFactory()
+
+    def test_rejects_non_object_and_non_string_payloads(self):
+        for view in (forgot_password, reset_password):
+            for body in ("null", "[]", '{"email":42,"uid":42}'):
+                with self.subTest(view=view.__name__, body=body):
+                    request = self.factory.post("/", body, content_type="application/json")
+                    self.assertEqual(view(request).status_code, 400)
+
+    @override_settings(DEBUG=False)
+    @patch.dict(os.environ, {"EMAIL_HOST": ""})
+    @patch("config.password_reset.User.objects.filter")
+    def test_production_without_smtp_does_not_generate_a_reset_link(self, users):
+        request = self.factory.post("/", {"email": "student@example.com"}, content_type="application/json")
+        with self.assertLogs("config.password_reset", level="ERROR") as logs:
+            self.assertEqual(forgot_password(request).status_code, 200)
+        users.assert_not_called()
+        self.assertNotIn("student@example.com", " ".join(logs.output))
+
+    @patch("config.password_reset.User.objects.filter")
+    @patch("config.rate_limits.time.time", return_value=10_000)
+    def test_reset_email_rate_limit_is_case_insensitive(self, now, users):
+        users.return_value.first.return_value = None
+        emails = ["student@example.com"] * 3 + ["STUDENT@example.com"]
+        for email in emails:
+            request = self.factory.post("/", {"email": email}, content_type="application/json")
+            with override_settings(DEBUG=True):
+                self.assertEqual(forgot_password(request).status_code, 200)
+        self.assertEqual(users.call_count, 3)
 
 
 class PickupAppointmentTests(SimpleTestCase):
