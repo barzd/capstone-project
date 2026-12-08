@@ -20,6 +20,8 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from config.views import csrf_token, inventory_return
 from items.analytics import staff_analytics
+from items.chat import staff_chat_inbox, staff_chat_thread, student_chat
+from items.chat_help import chat_help
 from items.passports import ItemPassportViewSet
 from items.views import (
     BookmarkViewSet,
@@ -52,6 +54,10 @@ urlpatterns = [
     path("accounts/", include("allauth.urls")),
     path("api/", include(router.urls)),
     path("api/staff/analytics/", staff_analytics, name="staff-analytics"),
+    path("api/staff-chat/", student_chat, name="student-chat"),
+    path("api/staff-chat/help/", chat_help, name="chat-help"),
+    path("api/staff/chat/", staff_chat_inbox, name="staff-chat-inbox"),
+    path("api/staff/chat/<str:owner_id>/", staff_chat_thread, name="staff-chat-thread"),
 
     path("api/ai/describe-photo/", describe_photo, name="ai-describe-photo"),
     path("api/auth/csrf/", csrf_token, name="csrf-token"),

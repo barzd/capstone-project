@@ -22,6 +22,7 @@ export default function ItemQRCode({
       <QRCodeSVG
         aria-label={`QR code for ${title}`}
         level="M"
+        marginSize={4}
         size={size}
         title={`QR code for ${title}`}
         value={checkoutUrl.toString()}

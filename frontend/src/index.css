@@ -1,5 +1,32 @@
 @import 'tailwindcss';
 
+.a11y-reduce-motion,
+.a11y-reduce-motion *,
+.a11y-reduce-motion *::before,
+.a11y-reduce-motion *::after {
+  scroll-behavior: auto !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+.a11y-strong-focus :focus-visible {
+  outline: 3px solid #005fcc !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 3px #fff !important;
+}
+
+.a11y-strong-focus .theme-dark :focus-visible {
+  outline-color: #facc15 !important;
+  box-shadow: 0 0 0 3px #111820 !important;
+}
+
+.a11y-reading-spacing #root :is(p, li, label, input, textarea, dd, td, th) {
+  line-height: 1.65;
+  letter-spacing: 0.04em;
+  word-spacing: 0.12em;
+}
+
 @font-face {
   font-family: 'Inter:Semi Bold';
   src: url('https://static.figma.com/font/Inter_1') format('woff2');
@@ -44,6 +71,7 @@
 
 .theme-dark {
   background-color: #0b0f14;
+  color: #f1f5f3;
   color-scheme: dark;
 }
 
@@ -94,7 +122,9 @@
   color: #6ee7b7;
 }
 
-.theme-dark .bg-white {
+.theme-dark .bg-white,
+.theme-dark .bg-white\/95,
+.theme-dark .focus\:bg-white:focus {
   background-color: #161d24;
 }
 
@@ -104,14 +134,55 @@
 .theme-dark .bg-\[\#e8f5ef\],
 .theme-dark .bg-emerald-50,
 .theme-dark .bg-green-50,
-.theme-dark .bg-lime-50 {
+.theme-dark .bg-lime-50,
+.theme-dark .bg-slate-50,
+.theme-dark .bg-gray-50,
+.theme-dark .bg-\[\#f0f7f3\],
+.theme-dark .bg-\[\#f7fcf9\] {
   background-color: #1b2529;
+}
+
+.theme-dark .bg-slate-100,
+.theme-dark .bg-\[\#e2e8f0\] {
+  background-color: #26323c;
+}
+
+.theme-dark .bg-emerald-100,
+.theme-dark .bg-\[\#d1fae5\],
+.theme-dark .bg-\[\#dcfce7\] {
+  background-color: #143a30;
+}
+
+.theme-dark .bg-lime-100 {
+  background-color: #2b371a;
+}
+
+.theme-dark .bg-amber-50,
+.theme-dark .bg-amber-100,
+.theme-dark .bg-\[\#fff9e9\] {
+  background-color: #392b18;
+}
+
+.theme-dark .bg-red-50,
+.theme-dark .bg-red-100 {
+  background-color: #3a2028;
+}
+
+.theme-dark :is(.hover\:bg-gray-50, .hover\:bg-emerald-50, .hover\:bg-emerald-100, .hover\:bg-\[\#f8faf9\]):hover {
+  background-color: #24363a;
+}
+
+.theme-dark :is(.hover\:bg-red-50, .hover\:bg-red-100):hover {
+  background-color: #542934;
 }
 
 .theme-dark [class*='border-[#d'],
 .theme-dark [class*='border-emerald'],
 .theme-dark [class*='border-green'],
-.theme-dark [class*='border-lime'] {
+.theme-dark [class*='border-lime'],
+.theme-dark .border-\[\#cbd8d2\],
+.theme-dark .border-\[\#e8c98a\],
+.theme-dark :is(.divide-\[\#e8efeb\], .divide-\[\#dce9e3\]) > :not(:last-child) {
   border-color: #34414c;
 }
 
@@ -126,8 +197,66 @@
 .theme-dark [class*='text-[#64748b]'],
 .theme-dark [class*='text-[#7c8b85]'],
 .theme-dark [class*='text-[#52615b]'],
-.theme-dark [class*='text-[#94a3b8]'] {
+.theme-dark [class*='text-[#94a3b8]'],
+.theme-dark [class*='text-[#475569]'],
+.theme-dark .text-\[\#74827c\],
+.theme-dark .text-\[\#4f7667\],
+.theme-dark .text-slate-700 {
   color: #aab4bf;
+}
+
+.theme-dark :is(.text-\[\#006747\], .text-\[\#006456\], .text-\[\#00523a\], .text-\[\#064e3b\], .text-emerald-700, .text-emerald-800, .text-emerald-900, .text-emerald-950) {
+  color: #89e5bc;
+}
+
+.theme-dark :is(.text-lime-700, .text-lime-800) {
+  color: #d2eb9a;
+}
+
+.theme-dark :is(.text-amber-800, .text-amber-900, .text-amber-950, .text-\[\#694b12\]) {
+  color: #ffdb9a;
+}
+
+.theme-dark :is(.text-red-600, .text-red-700, .text-red-800) {
+  color: #ffb4bc;
+}
+
+.theme-dark .hover\:text-\[\#00523a\]:hover,
+.theme-dark .hover\:text-\[\#006747\]:hover {
+  color: #c4f7df;
+}
+
+.theme-dark :is(input:not([type='checkbox'], [type='radio'], [type='file'], [type='hidden'], [type='submit'], [type='button']), textarea, select) {
+  border-color: #54616e;
+  background-color: #111820;
+  color: #f1f5f3;
+}
+
+.theme-dark :is(input, textarea)::placeholder {
+  color: #aab4bf;
+  opacity: 1;
+}
+
+.theme-dark :is(input, textarea, select):focus-visible {
+  border-color: #6ee7b7;
+  --tw-ring-color: rgb(110 231 183 / 30%);
+}
+
+.theme-dark .settings-switch-thumb {
+  background-color: #f1f5f3;
+}
+
+.theme-dark nav[aria-label='Lost and found navigation'] img,
+.theme-dark .topbar-notifications img {
+  filter: brightness(0) invert(0.85);
+}
+
+.theme-dark .login-photo-overlay {
+  background: rgb(5 15 20 / 55%);
+}
+
+.theme-dark .bg-gradient-to-br {
+  --tw-gradient-to: #11604c;
 }
 
 .theme-dark .report-found-button {

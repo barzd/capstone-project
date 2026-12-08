@@ -10,7 +10,9 @@ import Notifications from "./Notifications"
 import ReportsScreen from "./Reports"
 import ReportMapButton from "./ReportMapButton"
 import StaffAnalytics from "./StaffAnalytics"
+import StaffChat, { StaffChatBox } from "./StaffChat"
 import ItemPassport from "./ItemPassport"
+import { ConfirmationProvider } from "./ConfirmationDialog"
 import SavedItemsScreen from "./Bookmarks"
 import ItemCheckout from "./ItemCheckout"
 import PickupAppointmentForm from "./PickupAppointmentForm"
@@ -36,7 +38,6 @@ type NavItem = {
   id: string
   label: string
   icon: string
-  badge?: number
 }
 
 type Section = {
@@ -54,6 +55,7 @@ const sections: Section[] = [
     items: [
       { id: "inventory", label: "Inventory", icon: imgPackageCheck },
       { id: "analytics", label: "Analytics", icon: imgHistory },
+      { id: "staff-inbox", label: "Inbox", icon: imgMessageCircle },
     ],
   },
   {
@@ -80,18 +82,12 @@ const sections: Section[] = [
     id: "my-activity",
     title: "MY ACTIVITY",
     items: [
-      {
-        id: "notifications",
-        label: "Notifications",
-        icon: imgBellRing,
-      },
       { id: "bookmark-item", label: "Bookmark Item", icon: imgBookmark },
       { id: "item-passport", label: "Item Passport", icon: imgPackageCheck },
       {
         id: "staff-chat",
         label: "Staff Chat",
         icon: imgMessageCircle,
-        badge: 0,
       },
     ],
   },
@@ -318,38 +314,6 @@ const pageContent: Record<string, PageContent> = {
     panelTitle: "Keep possible matches close",
     panelStyle: "compact",
   },
-  "staff-chat": {
-    title: "Chat with Lost & Found",
-    eyebrow: "Staff support",
-    description:
-      "Ask a question, confirm a report detail, or get help planning an item pickup from the campus team.",
-    icon: imgMessageCircle,
-    gradient: "from-[#006747] to-[#0d9488]",
-    tint: "bg-emerald-50 border-emerald-100",
-    stats: [
-      { value: "0", label: "Unread messages" },
-      { value: "< 1 hr", label: "Typical reply" },
-      { value: "9–5", label: "Weekday support" },
-    ],
-    highlights: [
-      {
-        title: "Report assistance",
-        description: "Get help adding details or updating an existing report.",
-      },
-      {
-        title: "Pickup coordination",
-        description: "Confirm where and when an item can be collected.",
-      },
-      {
-        title: "Private conversation",
-        description: "Sensitive report details stay between you and staff.",
-      },
-    ],
-    action: "Start a conversation",
-    panelLabel: "Need a hand?",
-    panelTitle: "The campus team is ready to help",
-    panelStyle: "compact",
-  },
 }
 
 const persistentPageIds = new Set([
@@ -357,6 +321,7 @@ const persistentPageIds = new Set([
   "report-lost",
   "report-found",
   "inventory",
+  "notifications",
   "settings",
   ...sections.flatMap((section) => section.items.map((item) => item.id)),
   ...Object.keys(pageContent),
@@ -366,15 +331,34 @@ const staffPageIds = new Set(
   sections.filter((section) => section.adminOnly).flatMap((section) => section.items.map((item) => item.id)),
 )
 
-function TopBar({ username }: { username: string }) {
+const sidebarStorageKey = "fsc-collapsed-sidebar-sections"
+
+function readCollapsedSections(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(sidebarStorageKey) ?? "[]")
+    return Array.isArray(saved) ? sections.map(({ id }) => id).filter((id) => saved.includes(id)) : []
+  } catch {
+    return []
+  }
+}
+
+function TopBar({
+  username,
+  notificationsActive,
+  onOpenNotifications,
+}: {
+  username: string
+  notificationsActive: boolean
+  onOpenNotifications: () => void
+}) {
   return (
     <header className="shrink-0 bg-white" data-node-id="18:9">
       <div className="h-[5px] bg-[#006747]" data-node-id="18:10" />
       <div
-        className="flex h-[72px] items-center gap-5 px-5 sm:px-10"
+        className="flex h-[72px] items-center gap-3 px-4 sm:gap-5 sm:px-10"
         data-node-id="18:11"
       >
-        <div className="size-8 shrink-0" aria-hidden="true" />
+        <div className="hidden size-8 shrink-0 sm:block" aria-hidden="true" />
 
         <div
           className="flex min-w-0 flex-1 items-center justify-center gap-5"
@@ -400,21 +384,33 @@ function TopBar({ username }: { username: string }) {
           </p>
         </div>
 
-        <div
-          aria-label={`Signed in as ${username}`}
-          className="account-badge flex max-w-[9rem] shrink-0 items-center gap-2 rounded-full border border-[#dce9e3] bg-[#f8faf9] py-1.5 pr-3 pl-1.5 sm:max-w-[12rem]"
-          data-node-id="18:20"
-          title={username}
-        >
-          <span
-            aria-hidden="true"
-            className="account-avatar flex size-7 shrink-0 items-center justify-center rounded-full bg-[#d1fae5] font-['Figtree:SemiBold'] text-xs font-semibold text-[#006747]"
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            aria-current={notificationsActive ? "page" : undefined}
+            aria-label="Notifications"
+            className={`topbar-notifications flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#dce9e3] hover:bg-emerald-50 ${notificationsActive ? "bg-emerald-50" : ""}`}
+            onClick={onOpenNotifications}
+            title="Notifications"
+            type="button"
           >
-            {username.charAt(0).toUpperCase()}
-          </span>
-          <span className="account-username truncate font-['Figtree:SemiBold'] text-xs font-semibold text-[#17212b]">
-            {username}
-          </span>
+            <img alt="" className="size-5" src={imgBellRing} />
+          </button>
+          <div
+            aria-label={`Signed in as ${username}`}
+            className="account-badge flex max-w-[7rem] items-center gap-2 rounded-full border border-[#dce9e3] bg-[#f8faf9] py-1.5 pr-3 pl-1.5 sm:max-w-[12rem]"
+            data-node-id="18:20"
+            title={username}
+          >
+            <span
+              aria-hidden="true"
+              className="account-avatar flex size-7 shrink-0 items-center justify-center rounded-full bg-[#d1fae5] font-['Figtree:SemiBold'] text-xs font-semibold text-[#006747]"
+            >
+              {username.charAt(0).toUpperCase()}
+            </span>
+            <span className="account-username truncate font-['Figtree:SemiBold'] text-xs font-semibold text-[#17212b]">
+              {username}
+            </span>
+          </div>
         </div>
       </div>
       <div className="h-px bg-[#d7dfda]" data-node-id="18:21" />
@@ -425,14 +421,26 @@ function TopBar({ username }: { username: string }) {
 function Sidebar({
   activeItem,
   canAccessStaff,
+  chatOpen,
   onLogout,
   onSelect,
 }: {
   activeItem: string
   canAccessStaff: boolean
+  chatOpen: boolean
   onLogout: () => void
   onSelect: (id: string) => void
 }) {
+  const [collapsedSections, setCollapsedSections] = useState(readCollapsedSections)
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(sidebarStorageKey, JSON.stringify(collapsedSections))
+    } catch {
+      // The current sidebar remains usable when browser storage is unavailable.
+    }
+  }, [collapsedSections])
+
   return (
     <aside
       className={`min-h-0 w-full shrink-0 border-b border-[#d1fae5] bg-white px-4 py-6 md:w-[280px] md:border-r md:border-b-0 ${
@@ -504,55 +512,65 @@ function Sidebar({
           aria-label="Lost and found navigation"
           className="grid w-full gap-5 sm:grid-cols-3 md:grid-cols-1"
         >
-          {sections.filter((section) => !section.adminOnly || canAccessStaff).map((section) => (
-            <div key={section.id} className="flex w-full flex-col gap-1">
-              <div className="px-3 pb-1">
-                <p className="font-['Figtree:Bold'] text-[11px] leading-normal font-bold text-[#94a3b8] uppercase">
+          {sections.filter((section) => !section.adminOnly || canAccessStaff).map((section) => {
+            const collapsed = collapsedSections.includes(section.id)
+            const groupId = `sidebar-section-${section.id}`
+            return (
+              <div key={section.id} className="flex w-full flex-col gap-1">
+                <button
+                  aria-controls={groupId}
+                  aria-expanded={!collapsed}
+                  className="flex w-full items-center justify-between gap-2 rounded-md px-3 py-1 text-left text-[11px] font-bold tracking-wide text-[#64748b] hover:bg-emerald-50"
+                  onClick={() => setCollapsedSections((previous) =>
+                    previous.includes(section.id) ? previous.filter((id) => id !== section.id) : [...previous, section.id],
+                  )}
+                  type="button"
+                >
                   {section.title}
-                </p>
+                  <span aria-hidden="true" className={`mr-1 size-1.5 border-r border-b border-current ${collapsed ? "-rotate-45" : "rotate-45"}`} />
+                </button>
+                <div className={collapsed ? "hidden" : "flex flex-col gap-1"} id={groupId}>
+                  {section.items.map((item) => {
+                    const isActive = activeItem === item.id
+                    const className = `flex h-10 w-full cursor-pointer items-center gap-3 rounded-lg px-3 transition-colors ${
+                      isActive ? "bg-[#f0fdf4]" : "bg-white hover:bg-gray-50"
+                    }`
+                    const content = (
+                      <>
+                        <img
+                          alt=""
+                          className="size-[18px] shrink-0"
+                          src={item.icon}
+                        />
+                        <span
+                          className={`flex-1 text-left text-[14px] leading-normal ${
+                            isActive
+                              ? "font-['Figtree:SemiBold'] font-semibold text-[#2d3445]"
+                              : "font-['Figtree:Medium'] font-medium text-[#0f172a]"
+                          }`}
+                        >
+                          {item.label}
+                        </span>
+                      </>
+                    )
+                    return (
+                      <button
+                        aria-current={isActive ? "page" : undefined}
+                        aria-expanded={item.id === "staff-chat" ? chatOpen : undefined}
+                        aria-haspopup={item.id === "staff-chat" ? "dialog" : undefined}
+                        className={className}
+                        key={item.id}
+                        onClick={() => onSelect(item.id)}
+                        type="button"
+                      >
+                        {content}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
-              {section.items.map((item) => {
-                const isActive = activeItem === item.id
-                const className = `flex h-10 w-full cursor-pointer items-center gap-3 rounded-lg px-3 transition-colors ${
-                  isActive ? "bg-[#f0fdf4]" : "bg-white hover:bg-gray-50"
-                }`
-                const content = (
-                  <>
-                    <img
-                      alt=""
-                      className="size-[18px] shrink-0"
-                      src={item.icon}
-                    />
-                    <span
-                      className={`flex-1 text-left text-[14px] leading-normal ${
-                        isActive
-                          ? "font-['Figtree:SemiBold'] font-semibold text-[#2d3445]"
-                          : "font-['Figtree:Medium'] font-medium text-[#0f172a]"
-                      }`}
-                    >
-                      {item.label}
-                    </span>
-                    {item.badge !== undefined && (
-                      <span className="shrink-0 rounded-[10px] bg-[#e2e8f0] px-1.5 py-0.5 font-['Figtree:SemiBold'] text-[11px] leading-normal font-semibold whitespace-nowrap text-[#475569]">
-                        {item.badge}
-                      </span>
-                    )}
-                  </>
-                )
-                return (
-                  <button
-                    aria-current={isActive ? "page" : undefined}
-                    className={className}
-                    key={item.id}
-                    onClick={() => onSelect(item.id)}
-                    type="button"
-                  >
-                    {content}
-                  </button>
-                )
-              })}
-            </div>
-          ))}
+            )
+          })}
         </nav>
 
         <button
@@ -668,7 +686,7 @@ function LoginScreen({
         backgroundImage: `url('${assetPathPrefix}/fsc-campus-login.jpg')`,
       }}
     >
-      <div className="absolute inset-0 bg-gradient-to-b from-emerald-950/5 via-transparent to-emerald-950/35" />
+      <div className="login-photo-overlay absolute inset-0 bg-gradient-to-b from-emerald-950/5 via-transparent to-emerald-950/35" />
       <section className="relative z-10 w-full max-w-[420px] rounded-md border border-black/15 bg-white p-7 shadow-2xl sm:p-9">
         <div className="text-center">
           <p className="font-['Outfit:Bold'] text-[30px] leading-tight font-bold text-[#006747]">
@@ -1379,28 +1397,61 @@ function ResolvedReportsScreen({
   )
 }
 
-type FontSize = "small" | "default" | "large"
+const fontSizes = {
+  small: "90%",
+  default: "100%",
+  large: "112.5%",
+  "extra-large": "125%",
+} as const
+type FontSize = keyof typeof fontSizes
+
+const accessibilityOptions = [
+  { id: "reduceMotion", label: "Reduce motion", detail: "Reduce animations and skip animated map transitions. Your system’s reduced-motion setting also applies." },
+  { id: "strongFocus", label: "Stronger keyboard focus", detail: "Show a thicker outline around the control you reach with Tab." },
+  { id: "readingSpacing", label: "Increase reading spacing", detail: "Add space between letters, words, and lines of body text." },
+] as const
+type AccessibilityOption = (typeof accessibilityOptions)[number]["id"]
+type AccessibilityPreferences = Record<AccessibilityOption, boolean>
+const accessibilityStorageKey = "fsc-accessibility"
+
+function readAccessibilityPreferences(): AccessibilityPreferences {
+  const defaults = { reduceMotion: false, strongFocus: false, readingSpacing: false }
+  try {
+    const saved = JSON.parse(localStorage.getItem(accessibilityStorageKey) ?? "{}")
+    return {
+      reduceMotion: saved?.reduceMotion === true,
+      strongFocus: saved?.strongFocus === true,
+      readingSpacing: saved?.readingSpacing === true,
+    }
+  } catch {
+    return defaults
+  }
+}
 
 function SettingsScreen({
   darkMode,
   fontSize,
+  accessibility,
   onDarkModeChange,
   onFontSizeChange,
+  onAccessibilityChange,
 }: {
   darkMode: boolean
   fontSize: FontSize
+  accessibility: AccessibilityPreferences
   onDarkModeChange: (enabled: boolean) => void
   onFontSizeChange: (size: FontSize) => void
+  onAccessibilityChange: (option: AccessibilityOption, enabled: boolean) => void
 }) {
   const fontOptions: {
     id: FontSize
     label: string
-    sample: string
-    detail: string
+    sampleClass: string
   }[] = [
-    { id: "small", label: "Small", sample: "Aa", detail: "90%" },
-    { id: "default", label: "Default", sample: "Aa", detail: "100%" },
-    { id: "large", label: "Large", sample: "Aa", detail: "112.5%" },
+    { id: "small", label: "Small", sampleClass: "text-xl" },
+    { id: "default", label: "Default", sampleClass: "text-2xl" },
+    { id: "large", label: "Large", sampleClass: "text-3xl" },
+    { id: "extra-large", label: "Extra large", sampleClass: "text-4xl" },
   ]
 
   return (
@@ -1411,12 +1462,9 @@ function SettingsScreen({
           <p className="font-['Figtree:Bold'] text-xs font-bold tracking-[0.16em] text-emerald-100 uppercase">
             Preferences
           </p>
-          <p className="mt-2 font-['Outfit:Bold'] text-3xl leading-tight font-bold sm:text-4xl">
-            Make the site comfortable for you
-          </p>
+          <h1 className="mt-2 font-['Outfit:Bold'] text-3xl leading-tight font-bold sm:text-4xl">Settings</h1>
           <p className="mt-3 max-w-2xl font-['Figtree:Medium'] text-sm leading-6 font-medium text-white/85 sm:text-base">
-            Adjust the appearance and text size across FSC Lost &amp; Found.
-            Your choices are saved on this device.
+            Adjust appearance and accessibility. Your choices are saved in this browser.
           </p>
         </div>
       </section>
@@ -1430,7 +1478,7 @@ function SettingsScreen({
                 className="size-6 rounded-full border-[6px] border-[#006747] border-r-emerald-200"
               />
             </span>
-            <p className="font-['Figtree:SemiBold'] text-2xl font-semibold whitespace-nowrap text-[#17212b]">
+            <p className="font-['Figtree:SemiBold'] text-2xl font-semibold text-[#17212b]">
               Dark mode
             </p>
           </div>
@@ -1444,7 +1492,7 @@ function SettingsScreen({
             type="button"
           >
             <span
-              className={`absolute top-1 left-1 size-6 rounded-full bg-white shadow-sm transition-transform ${
+              className={`settings-switch-thumb absolute top-1 left-1 size-6 rounded-full bg-white shadow-sm transition-transform ${
                 darkMode ? "translate-x-6" : "translate-x-0"
               }`}
             />
@@ -1461,7 +1509,7 @@ function SettingsScreen({
             Change the base text size throughout the website.
           </p>
         </div>
-        <div className="mt-6 grid gap-3 sm:grid-cols-3">
+        <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {fontOptions.map((option) => {
             const isSelected = fontSize === option.id
             return (
@@ -1477,147 +1525,41 @@ function SettingsScreen({
                 type="button"
               >
                 <span
-                  className={`block font-['Outfit:Bold'] font-bold text-[#17212b] ${
-                    option.id === "small"
-                      ? "text-xl"
-                      : option.id === "large"
-                        ? "text-3xl"
-                        : "text-2xl"
-                  }`}
+                  aria-hidden="true"
+                  className={`block font-['Outfit:Bold'] font-bold text-[#17212b] ${option.sampleClass}`}
                 >
-                  {option.sample}
+                  Aa
                 </span>
                 <span className="mt-3 block font-['Figtree:SemiBold'] text-sm font-semibold text-[#17212b]">
                   {option.label}
                 </span>
                 <span className="mt-1 block font-['Figtree:Medium'] text-xs font-medium text-[#64748b]">
-                  {option.detail} base size
+                  {fontSizes[option.id]} base size
                 </span>
               </button>
             )
           })}
         </div>
       </section>
-    </div>
-  )
-}
-
-function ExampleChat({ onClose }: { onClose: () => void }) {
-  const [draft, setDraft] = useState("")
-  const [messages, setMessages] = useState([
-    {
-      sender: "staff",
-      text: "Hi! You’ve reached the FSC Lost & Found team. How can we help today?",
-    },
-    {
-      sender: "user",
-      text: "I submitted a report for a black backpack that I lost near the Campus Center.",
-    },
-    {
-      sender: "staff",
-      text: "Thanks for checking in. Do you remember which floor or entrance you were closest to?",
-    },
-  ])
-
-  const sendMessage = () => {
-    const message = draft.trim()
-    if (!message) return
-    setMessages((current) => [
-      ...current,
-      { sender: "user", text: message },
-      {
-        sender: "staff",
-        text: "Thanks for the additional detail. A staff member will compare it with recent found-item reports and follow up here.",
-      },
-    ])
-    setDraft("")
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
-      <section
-        aria-labelledby="example-chat-title"
-        aria-modal="true"
-        className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[#dce9e3] bg-white shadow-2xl"
-        role="dialog"
-      >
-        <div className="flex items-center justify-between border-b border-[#dce9e3] bg-[#006747] px-5 py-4 text-white sm:px-6">
-          <div className="flex items-center gap-3">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-white/15">
-              <img
-                alt=""
-                className="size-5 brightness-0 invert"
-                src={imgMessageCircle}
-              />
-            </span>
-            <div>
-              <p
-                className="font-['Figtree:SemiBold'] text-base font-semibold"
-                id="example-chat-title"
-              >
-                FSC Lost &amp; Found
-              </p>
-              <p className="font-['Figtree:Medium'] text-xs font-medium text-emerald-100">
-                Staff support · Example chat
-              </p>
-            </div>
-          </div>
-          <button
-            aria-label="Close example chat"
-            className="cursor-pointer rounded-lg border border-white/25 px-3 py-2 font-['Figtree:SemiBold'] text-xs font-semibold text-white transition-colors hover:bg-white/10"
-            onClick={onClose}
-            type="button"
-          >
-            Close
-          </button>
-        </div>
-
-        <div className="flex-1 space-y-4 overflow-y-auto bg-[#f7faf8] p-5 sm:p-6">
-          <p className="text-center font-['Figtree:Medium'] text-xs font-medium text-[#7c8b85]">
-            Today
-          </p>
-          {messages.map((message, index) => (
-            <div
-              className={`flex ${
-                message.sender === "user" ? "justify-end" : "justify-start"
-              }`}
-              key={`${message.sender}-${index}`}
-            >
-              <div
-                className={`max-w-[82%] rounded-2xl px-4 py-3 font-['Figtree:Medium'] text-sm leading-6 font-medium ${
-                  message.sender === "user"
-                    ? "rounded-br-md bg-[#006747] text-white"
-                    : "rounded-bl-md border border-[#dce9e3] bg-white text-[#334155]"
-                }`}
-              >
-                {message.text}
-              </div>
+      <section className="rounded-3xl border border-[#dce9e3] bg-white p-6 shadow-sm sm:p-8">
+        <h2 className="text-lg font-semibold text-[#17212b]">Accessibility</h2>
+        <div className="mt-3 divide-y divide-[#dce9e3]">
+          {accessibilityOptions.map(({ id, label, detail }) => (
+            <div className="py-4" key={id}>
+              <label className="flex items-start gap-3 font-semibold text-[#17212b]">
+                <input
+                  aria-describedby={`accessibility-${id}`}
+                  checked={accessibility[id]}
+                  className="mt-1 size-4 shrink-0 accent-[#006747]"
+                  onChange={(event) => onAccessibilityChange(id, event.target.checked)}
+                  type="checkbox"
+                />
+                {label}
+              </label>
+              <p className="mt-1 pl-7 text-sm leading-6 text-[#64748b]" id={`accessibility-${id}`}>{detail}</p>
             </div>
           ))}
         </div>
-
-        <form
-          className="flex gap-3 border-t border-[#dce9e3] bg-white p-4 sm:p-5"
-          onSubmit={(event) => {
-            event.preventDefault()
-            sendMessage()
-          }}
-        >
-          <input
-            aria-label="Chat message"
-            className="min-w-0 flex-1 rounded-xl border border-[#cbd8d2] bg-white px-4 py-3 font-['Figtree:Medium'] text-sm font-medium text-[#17212b] outline-none transition-shadow placeholder:text-[#94a3b8] focus:border-[#006747] focus:ring-2 focus:ring-[#006747]/15"
-            onChange={(event) => setDraft(event.target.value)}
-            placeholder="Type a message…"
-            value={draft}
-          />
-          <button
-            className="cursor-pointer rounded-xl bg-[#006747] px-5 py-3 font-['Figtree:SemiBold'] text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#00523a] disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={!draft.trim()}
-            type="submit"
-          >
-            Send
-          </button>
-        </form>
       </section>
     </div>
   )
@@ -2219,11 +2161,6 @@ function ItemReportScreen({
 }
 
 function SectionScreen({ content }: { content: PageContent }) {
-  const [chatOpen, setChatOpen] = useState(false)
-  const openChat = () => {
-    if (content.action === "Start a conversation") setChatOpen(true)
-  }
-
   return (
     <div className="w-full max-w-6xl space-y-6">
       <section
@@ -2290,7 +2227,6 @@ function SectionScreen({ content }: { content: PageContent }) {
           </div>
           <button
             className="w-fit shrink-0 cursor-pointer rounded-xl bg-[#006747] px-5 py-3 font-['Figtree:SemiBold'] text-sm font-semibold text-white shadow-md transition-colors hover:bg-[#00523a]"
-            onClick={openChat}
             type="button"
           >
             {content.action}
@@ -2309,7 +2245,6 @@ function SectionScreen({ content }: { content: PageContent }) {
             </div>
             <button
               className="w-fit cursor-pointer rounded-xl bg-[#006747] px-5 py-3 font-['Figtree:SemiBold'] text-sm font-semibold text-white shadow-md transition-colors hover:bg-[#00523a]"
-              onClick={openChat}
               type="button"
             >
               {content.action}
@@ -2335,7 +2270,6 @@ function SectionScreen({ content }: { content: PageContent }) {
           </div>
         </section>
       )}
-      {chatOpen && <ExampleChat onClose={() => setChatOpen(false)} />}
     </div>
   )
 }
@@ -2355,8 +2289,13 @@ export default function App() {
   const [pickupItemId, setPickupItemId] = useState<string | null>(null)
   const [initialReportLocation, setInitialReportLocation] = useState<string>()
   const [initialMapBuilding, setInitialMapBuilding] = useState<string>()
+  const [chatOpen, setChatOpen] = useState(false)
 
   function selectPage(page: string, reportLocation?: string) {
+    if (page === "staff-chat") {
+      setChatOpen((open) => !open)
+      return
+    }
     if (staffPageIds.has(page) && !canAccessStaff) return
     if (page === "schedule-pickup") setPickupItemId(null)
     setInitialReportLocation(reportLocation)
@@ -2372,7 +2311,7 @@ export default function App() {
     if (checkoutItemId) return "checkout-item"
     if (returningFromAdmin || inventoryItemId) return "inventory"
     const savedPage = localStorage.getItem("fsc-active-page")
-    return savedPage && persistentPageIds.has(savedPage) ? savedPage : "home"
+    return savedPage && savedPage !== "staff-chat" && persistentPageIds.has(savedPage) ? savedPage : "home"
   })
   const activeItem = staffPageIds.has(requestedPage) && !canAccessStaff ? "home" : requestedPage
   const [darkMode, setDarkMode] = useState(
@@ -2380,8 +2319,13 @@ export default function App() {
   )
   const [fontSize, setFontSize] = useState<FontSize>(() => {
     const saved = localStorage.getItem("fsc-font-size")
-    return saved === "small" || saved === "large" ? saved : "default"
+    return saved === "small" || saved === "large" || saved === "extra-large" ? saved : "default"
   })
+  const [accessibility, setAccessibility] = useState(readAccessibilityPreferences)
+  const [systemReducesMotion, setSystemReducesMotion] = useState(
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  )
+  const reduceMotion = accessibility.reduceMotion || systemReducesMotion
 
   async function loadCurrentAccount(signal?: AbortSignal) {
     const response = await fetch(`${API_BASE_URL}/api/auth/user/`, {
@@ -2467,18 +2411,31 @@ export default function App() {
   }, [returningFromAdmin])
 
   useEffect(() => {
-    const sizes: Record<FontSize, string> = {
-      small: "14.4px",
-      default: "16px",
-      large: "18px",
-    }
-    document.documentElement.style.fontSize = sizes[fontSize]
+    document.documentElement.style.fontSize = fontSizes[fontSize]
     localStorage.setItem("fsc-font-size", fontSize)
   }, [fontSize])
 
+  useEffect(() => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)")
+    const handleChange = (event: MediaQueryListEvent) => setSystemReducesMotion(event.matches)
+    preference.addEventListener("change", handleChange)
+    return () => preference.removeEventListener("change", handleChange)
+  }, [])
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("a11y-reduce-motion", reduceMotion)
+    document.documentElement.classList.toggle("a11y-strong-focus", accessibility.strongFocus)
+    document.documentElement.classList.toggle("a11y-reading-spacing", accessibility.readingSpacing)
+    try {
+      localStorage.setItem(accessibilityStorageKey, JSON.stringify(accessibility))
+    } catch {
+      // The preferences still apply when browser storage is unavailable.
+    }
+  }, [accessibility, reduceMotion])
+
   if (checkoutItemId) {
     return (
-      <div className="min-h-screen bg-[#f8faf9] p-5 sm:p-8 lg:p-10">
+      <div className={`min-h-screen bg-[#f8faf9] p-5 sm:p-8 lg:p-10 ${darkMode ? "theme-dark" : ""}`}>
         <div className="mx-auto w-full max-w-3xl">
           <ItemCheckout itemId={checkoutItemId} />
         </div>
@@ -2488,21 +2445,23 @@ export default function App() {
 
   if (!isLoggedIn) {
     return (
-      <LoginScreen
-        error={authError}
-        onAuthenticated={() => {
-          void loadCurrentAccount()
-            .then((account) => {
-              setUsername(account.username)
-              setCanAccessStaff(account.canAccessStaff)
-              setAuthError("")
-              setIsLoggedIn(true)
-            })
-            .catch(() => {
-              setAuthError("Could not verify your session with Django. Please sign in again.")
-            })
-        }}
-      />
+      <div className={darkMode ? "theme-dark" : undefined}>
+        <LoginScreen
+          error={authError}
+          onAuthenticated={() => {
+            void loadCurrentAccount()
+              .then((account) => {
+                setUsername(account.username)
+                setCanAccessStaff(account.canAccessStaff)
+                setAuthError("")
+                setIsLoggedIn(true)
+              })
+              .catch(() => {
+                setAuthError("Could not verify your session with Django. Please sign in again.")
+              })
+          }}
+        />
+      </div>
     )
   }
 
@@ -2512,7 +2471,14 @@ export default function App() {
         activeItem === "campus-map" ? "h-dvh min-h-0 overflow-hidden" : ""
       } ${darkMode ? "theme-dark" : ""}`}
     >
-      <TopBar username={username ?? "Loading username…"} />
+      <a className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:font-semibold focus:text-[#17212b]" href="#main-content">
+        Skip to main content
+      </a>
+      <TopBar
+        notificationsActive={activeItem === "notifications"}
+        onOpenNotifications={() => selectPage("notifications")}
+        username={username ?? "Loading username…"}
+      />
       <div
         className={`flex flex-1 flex-col md:flex-row ${
           activeItem === "campus-map" ? "min-h-0 overflow-hidden" : ""
@@ -2521,6 +2487,7 @@ export default function App() {
         <Sidebar
           activeItem={activeItem}
           canAccessStaff={canAccessStaff}
+          chatOpen={chatOpen}
           onLogout={async () => {
             const csrfCookie = document.cookie
               .split("; ")
@@ -2545,6 +2512,7 @@ export default function App() {
 
             setUsername(null)
             setCanAccessStaff(false)
+            setChatOpen(false)
             if (staffPageIds.has(requestedPage)) setActiveItem("home")
             setIsLoggedIn(false)
             setPickupDraft(null)
@@ -2555,92 +2523,101 @@ export default function App() {
           onSelect={selectPage}
         />
         <main
+          id="main-content"
+          tabIndex={-1}
           className={`flex min-w-0 flex-1 justify-center ${
             activeItem === "campus-map"
               ? "min-h-0 overflow-hidden"
               : "items-start p-5 sm:p-8 lg:p-10"
           }`}
         >
-          {inventoryItemId && requestedPage === "inventory" && !canAccessStaff ? (
-            <p className="text-sm text-[#475569]" role="status">
-              Sign in with an administrator account to open this inventory label.
-            </p>
-          ) : activeItem === "home" ? (
-            <HomeScreen onSelect={selectPage} />
-          ) : activeItem === "inventory" ? (
-            <InventoryScreen initialItemId={inventoryItemId} />
-          ) : activeItem === "analytics" ? (
-            <StaffAnalytics />
-          ) : activeItem === "campus-map" ? (
-            <Suspense
-              fallback={
-                <p className="p-8 text-sm text-[#64748b]">
-                  Loading campus map…
-                </p>
-              }
-            >
-              <CampusMap key={initialMapBuilding} initialBuilding={initialMapBuilding} onReport={selectPage} />
-            </Suspense>
-          ) : activeItem === "report-lost" ? (
-            <LostItemReport initialLocation={initialReportLocation} />
-          ) : activeItem === "report-list" ? (
-            <ReportsScreen
-              onOpenMap={openReportMap}
-              initialType={
-                pickupDraft || pickupItemId ? "found" : "lost"
-              }
-              onPickupScheduled={() => {
-                setPickupDraft(null)
-                setPickupItemId(null)
-              }}
-              onClearPickupItem={() => setPickupItemId(null)}
-              onStartPickup={(itemId) => {
-                setPickupItemId(itemId ?? null)
-                setActiveItem("schedule-pickup")
-              }}
-              pickupDraft={pickupDraft}
-              selectedPickupItemId={pickupItemId}
-            />
-          ) : activeItem === "schedule-pickup" ? (
-            <PickupAppointmentForm
-              onContinue={(draft) => {
-                setPickupDraft(draft)
-                setActiveItem("report-list")
-              }}
-            />
-          ) : activeItem === "report-found" ? (
-            <FoundItemReport
-              initialLocation={initialReportLocation}
-              onOpenInventory={canAccessStaff ? () => selectPage("inventory") : undefined}
-            />
-          ) : activeItem === "recently-resolved" ? (
-            <ResolvedReportsScreen
-              onOpenMap={openReportMap}
-              onBrowseActiveReports={() => setActiveItem("report-list")}
-            />
-          ) : activeItem === "bookmark-item" ? (
-            <SavedItemsScreen
-              onOpenMap={openReportMap}
-              onBrowseReports={() => setActiveItem("report-list")}
-            />
-          ) : activeItem === "item-passport" ? (
-            <ItemPassport />
-          ) : activeItem === "notifications" ? (
-            <Notifications onSchedule={() => selectPage("schedule-pickup")} />
-          ) : activeItem === "how-it-works" || activeItem === "rules-safety" ? (
-            <LostAndFoundGuide page={activeItem} onSelect={selectPage} />
-          ) : activeItem === "settings" ? (
-            <SettingsScreen
-              darkMode={darkMode}
-              fontSize={fontSize}
-              onDarkModeChange={setDarkMode}
-              onFontSizeChange={setFontSize}
-            />
-          ) : (
-            <SectionScreen content={pageContent[activeItem]} />
-          )}
+          <ConfirmationProvider>
+            {inventoryItemId && requestedPage === "inventory" && !canAccessStaff ? (
+              <p className="text-sm text-[#475569]" role="status">
+                Sign in with an administrator account to open this inventory label.
+              </p>
+            ) : activeItem === "home" ? (
+              <HomeScreen onSelect={selectPage} />
+            ) : activeItem === "inventory" ? (
+              <InventoryScreen initialItemId={inventoryItemId} />
+            ) : activeItem === "analytics" ? (
+              <StaffAnalytics />
+            ) : activeItem === "staff-inbox" ? (
+              <StaffChat />
+            ) : activeItem === "campus-map" ? (
+              <Suspense
+                fallback={
+                  <p className="p-8 text-sm text-[#64748b]">
+                    Loading campus map…
+                  </p>
+                }
+              >
+                <CampusMap key={initialMapBuilding} initialBuilding={initialMapBuilding} onReport={selectPage} reduceMotion={reduceMotion} />
+              </Suspense>
+            ) : activeItem === "report-lost" ? (
+              <LostItemReport initialLocation={initialReportLocation} />
+            ) : activeItem === "report-list" ? (
+              <ReportsScreen
+                onOpenMap={openReportMap}
+                initialType={
+                  pickupDraft || pickupItemId ? "found" : "lost"
+                }
+                onPickupScheduled={() => {
+                  setPickupDraft(null)
+                  setPickupItemId(null)
+                }}
+                onClearPickupItem={() => setPickupItemId(null)}
+                onStartPickup={(itemId) => {
+                  setPickupItemId(itemId ?? null)
+                  setActiveItem("schedule-pickup")
+                }}
+                pickupDraft={pickupDraft}
+                selectedPickupItemId={pickupItemId}
+              />
+            ) : activeItem === "schedule-pickup" ? (
+              <PickupAppointmentForm
+                onContinue={(draft) => {
+                  setPickupDraft(draft)
+                  setActiveItem("report-list")
+                }}
+              />
+            ) : activeItem === "report-found" ? (
+              <FoundItemReport
+                initialLocation={initialReportLocation}
+                onOpenInventory={canAccessStaff ? () => selectPage("inventory") : undefined}
+              />
+            ) : activeItem === "recently-resolved" ? (
+              <ResolvedReportsScreen
+                onOpenMap={openReportMap}
+                onBrowseActiveReports={() => setActiveItem("report-list")}
+              />
+            ) : activeItem === "bookmark-item" ? (
+              <SavedItemsScreen
+                onOpenMap={openReportMap}
+                onBrowseReports={() => setActiveItem("report-list")}
+              />
+            ) : activeItem === "item-passport" ? (
+              <ItemPassport />
+            ) : activeItem === "notifications" ? (
+              <Notifications onSchedule={() => selectPage("schedule-pickup")} />
+            ) : activeItem === "how-it-works" || activeItem === "rules-safety" ? (
+              <LostAndFoundGuide page={activeItem} onSelect={selectPage} />
+            ) : activeItem === "settings" ? (
+              <SettingsScreen
+                accessibility={accessibility}
+                darkMode={darkMode}
+                fontSize={fontSize}
+                onAccessibilityChange={(option, enabled) => setAccessibility((previous) => ({ ...previous, [option]: enabled }))}
+                onDarkModeChange={setDarkMode}
+                onFontSizeChange={setFontSize}
+              />
+            ) : (
+              <SectionScreen content={pageContent[activeItem]} />
+            )}
+          </ConfirmationProvider>
         </main>
       </div>
+      {chatOpen && <StaffChatBox onClose={() => setChatOpen(false)} onSelectPage={selectPage} />}
     </div>
   )
 }
