@@ -97,33 +97,30 @@ flowchart TB
         UI["Web / Mobile UI<br/>React"]
     end
     subgraph Server["Application Layer (Server)"]
-        API["REST API<br/>Node.js + Express"]
+        API["REST API<br/>Django + Django REST Framework"]
         Auth["Auth Module"]
         Items["Item & Claim Services"]
-        Notify["Notification Service"]
+        Match["AI Item Matching"]
     end
     subgraph Data["Data Layer"]
-        DB[("Database<br/>PostgreSQL")]
-        IMG[("Image Storage")]
+        DB[("MongoDB Atlas<br/>Application data and item photos")]
     end
 
     UI -->|"HTTPS / JSON"| API
     API --> Auth
     API --> Items
-    Items --> Notify
+    Items --> Match
     Items --> DB
-    Items --> IMG
     Auth --> DB
 ```
 
 **Layers**
 1. **Presentation layer (client):** The user interface handles screens, forms, and displaying results. It never talks to the database directly; it only calls the API.
-2. **Application layer (server):** A REST API that holds the business logic:
-   - *Auth module* – login with campus credentials, session/token handling
-   - *Item service* – create, search, and update lost and found posts
-   - *Claim service* – submit claims, verify ownership, approve/deny, mark returned
-   - *Notification service* – sends email/push alerts when a match is found or a claim is approved
-3. **Data layer:** A relational database storing Users, Items (lost/found), Claims, and Locations, plus a separate storage service for item photos.
+2. **Application layer (server):** Django and Django REST Framework provide the REST API and business logic.
+   - *Auth module* handles sign-in and authentication.
+   - *Item and claim services* manage lost and found reports, inventory, claims, checkouts, and pickup appointments.
+   - *AI item matching* suggests possible matches between lost reports and found items.
+3. **Data layer:** MongoDB Atlas stores application records, including users, items, claims, and pickup appointments. Item photos are stored with the item records and served through the API.
 
 **Why this structure:** Separating the layers keeps the UI, business rules, and data independent, so each part can be built and tested on its own (see Test Plan), and the client could later be swapped for a mobile app without changing the server.
 
