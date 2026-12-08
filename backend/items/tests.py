@@ -375,6 +375,36 @@ class PasswordResetSecurityTests(SimpleTestCase):
 
 
 class PickupAppointmentTests(SimpleTestCase):
+    @patch.object(PickupAppointmentViewSet, "get_queryset")
+    def test_pickup_updates_are_private_to_the_account(self, get_queryset):
+        url = reverse("pickup-appointments-mine")
+        view = resolve(url).func
+        factory = APIRequestFactory()
+        self.assertIn(view(factory.get(url)).status_code, (401, 403))
+        get_queryset.assert_not_called()
+
+        user = Mock(is_authenticated=True)
+        request = factory.get(url)
+        force_authenticate(request, user=user)
+        appointments = get_queryset.return_value
+        appointments.filter.return_value.order_by.return_value = [
+            PickupAppointment(
+                item_title="Water bottle",
+                name="Private pickup name",
+                pickup_location="University Police",
+                scheduled_at=datetime(2026, 11, 4, 15, tzinfo=dt_timezone.utc),
+                status="confirmed",
+            )
+        ]
+
+        response = view(request)
+
+        appointments.filter.assert_called_once_with(scheduled_by=user)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data[0]["status"], "confirmed")
+        self.assertNotIn("name", response.data[0])
+        self.assertNotIn("email", response.data[0])
+
     def test_booking_requires_authentication_and_staff_list_requires_superuser(self):
         create_view = PickupAppointmentViewSet()
         create_view.action = "create"
@@ -1198,6 +1228,31 @@ class AIFallbackTests(SimpleTestCase):
 
     def test_api_error_uses_fallback(self):
         self.assert_fallback_used(failing_claude(RuntimeError("500 Internal Server Error")))
+
+    def test_fallback_compares_description_and_date(self):
+        lost = fake_item(
+            "lost", "Water bottle", category="Water Bottles",
+            description="Mountain sticker on lid", item_date=date(2026, 11, 5),
+            location="Not sure",
+        )
+        found = fake_item(
+            "found", "Flask", category="Water Bottles",
+            description="Lid has a mountain sticker", item_date=date(2026, 11, 6),
+            color="Blue", location="Lupton Hall",
+        )
+        found_before_loss = fake_item(
+            "older", "Flask", category="Water Bottles",
+            description=found.description, item_date=date(2026, 11, 4),
+        )
+
+        matches, source = ai.suggest_matches(
+            lost, [found, found_before_loss], client=failing_claude(TimeoutError())
+        )
+
+        self.assertEqual(source, "fallback")
+        self.assertEqual([match["id"] for match in matches], ["found"])
+        self.assertIn("similar description", matches[0]["reason"])
+        self.assertIn("found within three days", matches[0]["reason"])
 
     def test_timeout_uses_fallback(self):
         self.assert_fallback_used(failing_claude(TimeoutError("Request timed out")))

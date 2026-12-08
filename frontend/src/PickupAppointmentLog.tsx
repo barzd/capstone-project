@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { confirmPickupAppointment } from "./pickupAppointments"
+import { useConfirmation } from "./ConfirmationDialog"
 
 const apiBaseUrl = (
   import.meta.env.VITE_API_URL ?? `http://${window.location.hostname}:8000`
@@ -79,6 +80,7 @@ export default function PickupAppointmentLog({
   onCountChange: (count: number | null) => void
   onItemPickedUp: (itemId: string) => void
 }) {
+  const confirm = useConfirmation()
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -133,9 +135,11 @@ export default function PickupAppointmentLog({
 
   async function confirmPickup(appointment: Appointment) {
     if (
-      !window.confirm(
-        `Confirm that ${appointment.name} picked up "${appointment.item_title}"?`,
-      )
+      !(await confirm({
+        title: "Confirm pickup?",
+        message: `Confirm that ${appointment.name} picked up "${appointment.item_title}".`,
+        confirmLabel: "Confirm pickup",
+      }))
     ) {
       return
     }

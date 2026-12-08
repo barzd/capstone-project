@@ -1,0 +1,19 @@
+{
+  "name": "lostandfound",
+  "main": "./public/_worker.js",
+  "compatibility_date": "2026-12-03",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api", "/api/*",
+      "/admin", "/admin/*",
+      "/accounts", "/accounts/*",
+      "/static", "/static/*",
+      "/inventory-return", "/inventory-return/*",
+      "/forgot-password", "/forgot-password/*",
+      "/reset-password", "/reset-password/*"
+    ]
+  }
+}

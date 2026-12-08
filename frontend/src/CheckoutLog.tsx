@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { useConfirmation } from "./ConfirmationDialog"
 
 const apiBaseUrl = (
   import.meta.env.VITE_API_URL ?? `http://${window.location.hostname}:8000`
@@ -78,6 +79,7 @@ export default function CheckoutLog({
 }: {
   onCountChange: (count: number | null) => void
 }) {
+  const confirm = useConfirmation()
   const [checkouts, setCheckouts] = useState<Checkout[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -131,9 +133,12 @@ export default function CheckoutLog({
 
   async function deleteCheckout(checkout: Checkout) {
     if (
-      !window.confirm(
-        `Delete the checkout record for "${checkout.item_title}" by ${checkout.name}? This cannot be undone.`,
-      )
+      !(await confirm({
+        title: "Delete checkout record?",
+        message: `The checkout record for "${checkout.item_title}" by ${checkout.name} will be permanently deleted.`,
+        confirmLabel: "Delete checkout",
+        destructive: true,
+      }))
     ) {
       return
     }

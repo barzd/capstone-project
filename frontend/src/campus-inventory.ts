@@ -1,7 +1,23 @@
-import type { CampusBuildingLabel } from "./campus-building-labels"
+import { campusBuildingLabels, type CampusBuildingLabel } from "./campus-building-labels"
 
 function normalizeLocation(value: string) {
   return value.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim()
+}
+
+export function findReportBuilding(location: string) {
+  const place = normalizeLocation(location.split(" - ", 1)[0])
+  if (!place) return undefined
+  return campusBuildingLabels.find((building) =>
+    [building.name, ...(building.locations ?? [])].some((name) => normalizeLocation(name) === place),
+  )
+}
+
+export function buildingMatchesSearch(building: CampusBuildingLabel, query: string) {
+  const terms = normalizeLocation(query).split(" ")
+  return [building.name, ...(building.locations ?? [])].some((name) => {
+    const normalized = normalizeLocation(name)
+    return terms.every((term) => normalized.includes(term))
+  })
 }
 
 export function groupCampusInventory<T extends { location: string }>(

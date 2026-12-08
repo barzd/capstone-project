@@ -67,8 +67,18 @@
   background: #64748b;
 }
 
-.campus-map-label.is-selected {
+.campus-map-label.is-pickup {
   z-index: 2;
+}
+
+.campus-map-label.is-pickup .campus-map-label-bubble {
+  border-color: #a16207;
+  background: #fef3c7;
+  color: #713f12;
+}
+
+.campus-map-label.is-selected {
+  z-index: 3;
 }
 
 .campus-map-label.is-selected .campus-map-label-bubble {
@@ -80,4 +90,31 @@
 
 .campus-map-label.is-selected::after {
   background: #b91c1c;
+}
+
+.theme-dark .campus-map-label-bubble {
+  border-color: #60717e;
+  background: #161d24;
+  color: #f1f5f3;
+}
+
+.theme-dark .campus-map-label-bubble:hover {
+  background: #26323c;
+}
+
+.theme-dark .campus-map-label-count:not(.has-items) {
+  background: #34414c;
+  color: #f1f5f3;
+}
+
+.theme-dark .campus-map-label.is-pickup .campus-map-label-bubble {
+  border-color: #c68d39;
+  background: #392b18;
+  color: #ffdb9a;
+}
+
+.theme-dark .campus-map-label.is-selected .campus-map-label-bubble {
+  border-color: #f87171;
+  background: #3a2028;
+  color: #ffb4bc;
 }

@@ -120,9 +120,11 @@ function getErrorMessage(payload: unknown, status: number): string {
 }
 
 function FoundItemReport({
+  initialLocation,
   onOpenInventory,
 }: {
-  onOpenInventory: () => void
+  initialLocation?: string
+  onOpenInventory?: () => void
 }) {
   // Changing the key after a successful submit clears every field.
   const [formKey, setFormKey] = useState(0)
@@ -332,13 +334,15 @@ function FoundItemReport({
               {submittedItemId}
             </code>
           </p>
-          <button
-            className="mt-4 rounded-xl bg-[#006747] px-4 py-2.5 font-['Figtree:SemiBold'] text-sm font-semibold text-white hover:bg-[#00523a]"
-            onClick={onOpenInventory}
-            type="button"
-          >
-            View inventory
-          </button>
+          {onOpenInventory && (
+            <button
+              className="mt-4 rounded-xl bg-[#006747] px-4 py-2.5 font-['Figtree:SemiBold'] text-sm font-semibold text-white hover:bg-[#00523a]"
+              onClick={onOpenInventory}
+              type="button"
+            >
+              View inventory
+            </button>
+          )}
         </section>
       )}
 
@@ -385,6 +389,7 @@ function FoundItemReport({
           />
           <ChoiceField
             label="Location found"
+            defaultValue={formKey === 0 ? initialLocation : undefined}
             name="location"
             options={CAMPUS_LOCATIONS}
             otherLabel="Specify location"

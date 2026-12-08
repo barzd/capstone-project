@@ -14,10 +14,13 @@ import campusBoundary from "./campus-boundary-display.json"
 import { campusBuildingLabels } from "./campus-building-labels"
 import "./campus-map-labels.css"
 import type { Feature } from "geojson"
-import { groupCampusInventory } from "./campus-inventory"
+import { buildingMatchesSearch, groupCampusInventory } from "./campus-inventory"
 
 const apiBaseUrl = (import.meta.env.VITE_API_URL ?? `http://${window.location.hostname}:8000`).replace(/\/$/, "")
-const itemsApiUrl = `${apiBaseUrl}/api/inventory/`
+const reportSources = { lost: "lost-items", found: "inventory" } as const
+type ReportType = keyof typeof reportSources
+type ReportFilter = ReportType | "all"
+const reportFilters = { lost: "Lost", found: "Found", all: "All" } as const
 const buildingsLayerId = "campus-building-footprints"
 const labeledBuildingsSourceId = "labeled-campus-buildings"
 const campusOutlineSourceId = "campus-boundary-outline"
@@ -173,15 +176,18 @@ function completeBuildingGeometry(map: MapLibreMap, feature: MapGeoJSONFeature, 
   return { type: "MultiPolygon" as const, coordinates: polygons }
 }
 
-type FoundItem = {
+type CampusReport = {
   id: string
+  type: ReportType
   title: string
   description: string
   location: string
   date: string
 }
 
-function parseFoundItems(payload: unknown): FoundItem[] {
+type ReportLoad = { items: CampusReport[] } | { error: string }
+
+function parseCampusReports(payload: unknown, type: ReportType): CampusReport[] {
   const records = Array.isArray(payload)
     ? payload
     : typeof payload === "object" && payload !== null && "results" in payload && Array.isArray(payload.results)
@@ -192,11 +198,12 @@ function parseFoundItems(payload: unknown): FoundItem[] {
 
   return records.flatMap((record) => {
     if (typeof record !== "object" || record === null || !("id" in record) || !("title" in record)) return []
-    if ("status" in record && record.status !== "found") return []
+    if ("status" in record && record.status !== type) return []
 
     return [{
       id: String(record.id),
-      title: typeof record.title === "string" ? record.title : "Found item",
+      type,
+      title: typeof record.title === "string" ? record.title : `${reportFilters[type]} item`,
       description: "description" in record && typeof record.description === "string" ? record.description : "",
       location: "location" in record && typeof record.location === "string" ? record.location : "",
       date: "date" in record && typeof record.date === "string" ? record.date : "",
@@ -210,19 +217,40 @@ function formatDate(value: string) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString()
 }
 
-export default function CampusMap() {
+export default function CampusMap({
+  initialBuilding = "",
+  onReport,
+  reduceMotion,
+}: {
+  initialBuilding?: string
+  onReport: (page: "report-lost" | "report-found", building: string) => void
+  reduceMotion: boolean
+}) {
   const mapContainerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
-  const [items, setItems] = useState<FoundItem[]>([])
-  const [selectedBuilding, setSelectedBuilding] = useState("")
+  const [reportFilter, setReportFilter] = useState<ReportFilter>("found")
+  const [reports, setReports] = useState<Partial<Record<ReportType, ReportLoad>>>({})
+  const [selectedBuilding, setSelectedBuilding] = useState(initialBuilding)
+  const [buildingQuery, setBuildingQuery] = useState("")
   const selectedBuildingRef = useRef(selectedBuilding)
   const refreshLabelsRef = useRef<(() => void) | null>(null)
   const refreshSelectionRef = useRef<(() => void) | null>(null)
   const refreshCountsRef = useRef<((counts: Map<string, number>, loading: boolean, failed: boolean) => void) | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
   const [isMapLoaded, setIsMapLoaded] = useState(false)
-  const [loadError, setLoadError] = useState("")
   const [mapError, setMapError] = useState("")
+
+  function focusBuilding(name: string) {
+    setSelectedBuilding(name)
+    const building = campusBuildingLabels.find((label) => label.name === name)
+    const map = mapRef.current
+    if (building && map) {
+      map.easeTo({
+        center: building.coordinates,
+        zoom: Math.max(map.getZoom(), 17),
+        animate: !reduceMotion,
+      })
+    }
+  }
 
   useEffect(() => {
     selectedBuildingRef.current = selectedBuilding
@@ -233,23 +261,25 @@ export default function CampusMap() {
   useEffect(() => {
     const controller = new AbortController()
 
-    async function loadItems() {
+    async function loadItems(type: ReportType) {
       try {
-        const response = await fetch(itemsApiUrl, {
+        const response = await fetch(`${apiBaseUrl}/api/${reportSources[type]}/`, {
           headers: { Accept: "application/json" },
           signal: controller.signal,
         })
-        if (!response.ok) throw new Error(`Could not load reports (HTTP ${response.status}).`)
-        setItems(parseFoundItems(await response.json()))
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        const items = parseCampusReports(await response.json(), type)
+        if (!controller.signal.aborted) setReports((previous) => ({ ...previous, [type]: { items } }))
       } catch (error) {
-        if (error instanceof Error && error.name === "AbortError") return
-        setLoadError(error instanceof Error ? error.message : "Could not load found items.")
-      } finally {
-        if (!controller.signal.aborted) setIsLoading(false)
+        if (!controller.signal.aborted) {
+          const detail = error instanceof Error ? ` (${error.message})` : ""
+          setReports((previous) => ({ ...previous, [type]: { error: `Could not load ${type} reports${detail}.` } }))
+        }
       }
     }
 
-    void loadItems()
+    void loadItems("lost")
+    void loadItems("found")
     return () => controller.abort()
   }, [])
 
@@ -257,6 +287,7 @@ export default function CampusMap() {
     if (!mapContainerRef.current) return
 
     setWorkerUrl(mapLibreWorkerUrl)
+    const startingBuilding = campusBuildingLabels.find((label) => label.name === initialBuilding)
     const map = new MapLibreMap({
       container: mapContainerRef.current,
       style: {
@@ -284,8 +315,8 @@ export default function CampusMap() {
         },
         layers: [{ id: "aerial-imagery", type: "raster", source: "aerial" }],
       },
-      center: [-73.4266988, 40.7529167],
-      zoom: 15.6,
+      center: startingBuilding?.coordinates ?? [-73.4266988, 40.7529167],
+      zoom: startingBuilding ? 17 : 15.6,
       minZoom: 14,
       maxZoom: 20,
       pitch: 58,
@@ -300,11 +331,12 @@ export default function CampusMap() {
     const labels = campusBuildingLabels.filter((label) => label.name.trim()).map((label) => {
       const element = document.createElement("div")
       element.className = "campus-map-label"
+      element.classList.toggle("is-pickup", Boolean(label.pickup))
       const bubble = document.createElement("button")
       bubble.type = "button"
       bubble.className = "campus-map-label-bubble"
       const name = document.createElement("span")
-      name.textContent = label.name
+      name.textContent = label.pickup ? `${label.name} · Pickup` : label.name
       const badge = document.createElement("span")
       badge.className = "campus-map-label-count"
       badge.textContent = "..."
@@ -331,6 +363,7 @@ export default function CampusMap() {
       const container = map.getContainer().getBoundingClientRect()
       const ordered = [...labels].sort((a, b) =>
         Number(b.label.name === selectedBuildingRef.current) - Number(a.label.name === selectedBuildingRef.current)
+        || Number(Boolean(b.label.pickup)) - Number(Boolean(a.label.pickup))
         || (b.label.priority ?? 0) - (a.label.priority ?? 0),
       )
       for (const { label, element } of ordered) {
@@ -342,7 +375,7 @@ export default function CampusMap() {
           && bounds.bottom > container.top && bounds.top < container.bottom
         const overlaps = occupied.some((other) => bounds.left < other.right + 6
           && bounds.right + 6 > other.left && bounds.top < other.bottom + 6 && bounds.bottom + 6 > other.top)
-        const visible = inView && (selected || (map.getZoom() >= (label.minZoom ?? 15.4) && !overlaps))
+        const visible = inView && (selected || ((label.pickup || map.getZoom() >= (label.minZoom ?? 15.4)) && !overlaps))
         element.style.visibility = visible ? "visible" : "hidden"
         if (visible) occupied.push(bounds)
       }
@@ -351,11 +384,11 @@ export default function CampusMap() {
     refreshCountsRef.current = (counts, loading, failed) => {
       for (const { label, bubble, badge } of labels) {
         const count = counts.get(label.name) ?? 0
-        const summary = loading ? "Loading found items" : failed ? "Item count unavailable"
-          : `${count} found ${count === 1 ? "item" : "items"}`
+        const summary = loading ? "Loading reports" : failed ? "Report count unavailable"
+          : `${count} ${count === 1 ? "report" : "reports"} for the selected filter`
         badge.textContent = loading ? "..." : failed ? "?" : String(count)
         badge.classList.toggle("has-items", !loading && !failed && count > 0)
-        bubble.setAttribute("aria-label", `Select ${label.name}: ${summary}`)
+        bubble.setAttribute("aria-label", `Select ${label.name}${label.pickup ? ", pickup location" : ""}: ${summary}`)
         bubble.title = `${label.name}: ${summary}`
       }
       refreshLabels()
@@ -543,8 +576,18 @@ export default function CampusMap() {
       map.remove()
       mapRef.current = null
     }
-  }, [])
+  }, [initialBuilding])
 
+  const visibleLoads = reportFilter === "all" ? [reports.lost, reports.found] : [reports[reportFilter]]
+  const isLoading = visibleLoads.some((load) => !load)
+  const loadError = visibleLoads.map((load) => load && "error" in load ? load.error : "").filter(Boolean).join(" ")
+  const items = useMemo(() => {
+    const types: ReportType[] = reportFilter === "all" ? ["lost", "found"] : [reportFilter]
+    return types.flatMap((type) => {
+      const load = reports[type]
+      return load && "items" in load ? load.items : []
+    })
+  }, [reportFilter, reports])
   const inventoryBuildings = useMemo(() => groupCampusInventory(items, campusBuildingLabels), [items])
   useEffect(() => {
     refreshCountsRef.current?.(
@@ -553,22 +596,30 @@ export default function CampusMap() {
       Boolean(loadError),
     )
   }, [inventoryBuildings, isLoading, loadError])
-  const labeledItems = useMemo(() => {
-    const matched = new Set(inventoryBuildings.flatMap((building) => building.items.map((item) => item.id)))
-    return items.filter((item) => matched.has(item.id))
-  }, [items, inventoryBuildings])
-  const buildingItems = selectedBuilding
-    ? inventoryBuildings.find((building) => building.name === selectedBuilding)?.items ?? []
-    : labeledItems
+  const labeledItems = useMemo(() => inventoryBuildings.flatMap((building) => building.items), [inventoryBuildings])
+  const building = inventoryBuildings.find(({ name }) => name === selectedBuilding)
+  const searchResults = buildingQuery.trim()
+    ? inventoryBuildings.filter((entry) => buildingMatchesSearch(entry, buildingQuery))
+    : null
+  const buildingItems = building?.items ?? labeledItems
+  let directionsUrl: string | undefined
+  if (building) {
+    const [longitude, latitude] = building.coordinates
+    const params = new URLSearchParams({
+      api: "1",
+      destination: `${latitude},${longitude}`,
+      travelmode: "walking",
+    })
+    directionsUrl = `https://www.google.com/maps/dir/?${params}`
+  }
 
   return (
     <section className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-white">
       <header className="flex shrink-0 flex-col gap-2 border-b border-[#e1e8e4] px-5 py-3 sm:flex-row sm:items-end sm:justify-between sm:px-7">
         <div>
           <p className="font-['Figtree:Bold'] text-xs font-bold tracking-[0.14em] text-[#006747] uppercase">Farmingdale State College</p>
-          <h1 className="mt-1 font-['Outfit:Bold'] text-2xl font-bold text-[#17212b]">Found items by building</h1>
+          <h1 className="mt-1 font-['Outfit:Bold'] text-2xl font-bold text-[#17212b]">Campus reports by building</h1>
         </div>
-        <p className="text-sm text-[#52615b]">{items.length} found {items.length === 1 ? "item" : "items"} on campus</p>
       </header>
 
       <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(0,0.65fr)] lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-1">
@@ -592,24 +643,69 @@ export default function CampusMap() {
           )}
           {!mapError && (
             <div className="pointer-events-none absolute bottom-4 left-4 rounded-md bg-white/95 px-3 py-2 text-xs font-semibold text-[#334155] shadow">
-              Click a building label to see reported items
+              Select a building for directions and reports
             </div>
           )}
         </div>
 
         <aside className="minimal-scrollbar flex min-h-0 flex-col overflow-y-auto overscroll-contain border-t border-[#e1e8e4] lg:border-t-0 lg:border-l">
           <div className="shrink-0 border-b border-[#e1e8e4] px-5 py-5">
-            <p className="text-xs font-bold tracking-[0.12em] text-[#74827c] uppercase">Found inventory</p>
+            <label className="mb-4 block text-xs font-semibold text-[#52615b]">
+              Report type
+              <select
+                className="mt-1.5 h-10 w-full rounded-md border border-[#cbd8d2] bg-white px-3 text-sm text-[#17212b]"
+                onChange={(event) => setReportFilter(event.target.value as ReportFilter)}
+                value={reportFilter}
+              >
+                <option value="lost">Lost</option>
+                <option value="found">Found</option>
+                <option value="all">All</option>
+              </select>
+            </label>
             <h2 className="mt-1 font-['Outfit:Bold'] text-xl font-bold text-[#17212b]">{selectedBuilding || "All labeled buildings"}</h2>
             <p className="mt-1 text-sm text-[#64748b]" aria-live="polite">
-              {isLoading ? "Loading inventory..." : loadError ? "Inventory unavailable" : `${buildingItems.length} found ${buildingItems.length === 1 ? "item" : "items"}`}
+              {isLoading ? "Loading reports..." : loadError ? "Report counts unavailable" : `${buildingItems.length} ${buildingItems.length === 1 ? "report" : "reports"}`}
             </p>
+            <form className="mt-4" onSubmit={(event) => {
+              event.preventDefault()
+              if (searchResults?.length === 1) {
+                focusBuilding(searchResults[0].name)
+                setBuildingQuery("")
+              }
+            }}>
+              <label className="block text-xs font-semibold text-[#52615b]">
+                Search buildings
+                <input
+                  className="mt-1.5 h-10 w-full rounded-md border border-[#cbd8d2] bg-white px-3 text-sm text-[#17212b]"
+                  onChange={(event) => setBuildingQuery(event.target.value)}
+                  placeholder="Building name or alias"
+                  type="search"
+                  value={buildingQuery}
+                />
+              </label>
+              {searchResults && (
+                searchResults.length > 0 ? (
+                  <ul className="mt-2 max-h-44 overflow-y-auto rounded-md border border-[#cbd8d2]">
+                    {searchResults.map((result) => (
+                      <li key={result.name}>
+                        <button className="w-full px-3 py-2 text-left text-sm text-[#006747] hover:bg-emerald-50" onClick={() => {
+                          focusBuilding(result.name)
+                          setBuildingQuery("")
+                        }} type="button">
+                          {result.name}{result.pickup ? " · Pickup" : ""}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="mt-2 text-sm text-[#64748b]" role="status">No matching buildings.</p>
+              )}
+            </form>
             {inventoryBuildings.length > 0 && (
               <label className="mt-4 block text-xs font-semibold text-[#52615b]">
-                Filter by building
+                Campus building
                 <select
                   className="mt-1.5 h-10 w-full rounded-md border border-[#cbd8d2] bg-white px-3 text-sm text-[#17212b]"
-                  onChange={(event) => setSelectedBuilding(event.target.value)}
+                  onChange={(event) => focusBuilding(event.target.value)}
                   value={selectedBuilding}
                 >
                   <option value="">All labeled buildings{!isLoading && !loadError ? ` (${labeledItems.length})` : ""}</option>
@@ -621,21 +717,56 @@ export default function CampusMap() {
                 </select>
               </label>
             )}
-            <p className="mt-2 text-xs leading-5 text-[#64748b]">Items are grouped by where they were found. Choose a building here or click its map label.</p>
+            <div className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+              <p className="font-semibold">Pickup locations</p>
+              {inventoryBuildings.filter((entry) => entry.pickup).map((entry) => (
+                <button className="mt-1 block underline underline-offset-4" key={entry.name} onClick={() => focusBuilding(entry.name)} type="button">
+                  {entry.name}
+                </button>
+              ))}
+              <p className="mt-2 text-xs leading-5">For Residence Hall Director pickups, check your appointment for the residence hall or confirm it with staff.</p>
+            </div>
+            {building && (
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <a
+                  className="col-span-2 rounded-lg bg-[#006747] px-3 py-2 text-center text-sm font-semibold text-white hover:bg-[#00523a]"
+                  href={directionsUrl}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  Walking directions (opens Google Maps)
+                </a>
+                <button
+                  className="rounded-lg border border-[#cbd8d2] px-2 py-2 text-sm font-semibold text-[#006747] hover:bg-emerald-50"
+                  onClick={() => onReport("report-lost", building.name)}
+                  type="button"
+                >
+                  Report lost item
+                </button>
+                <button
+                  className="rounded-lg border border-[#cbd8d2] px-2 py-2 text-sm font-semibold text-[#006747] hover:bg-emerald-50"
+                  onClick={() => onReport("report-found", building.name)}
+                  type="button"
+                >
+                  Report found item
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="flex-1 p-4">
             {loadError ? (
               <p className="rounded-lg bg-red-50 p-4 text-sm text-red-800" role="alert">{loadError}</p>
             ) : isLoading ? (
-              <p className="py-8 text-center text-sm text-[#64748b]">Loading found items…</p>
+              <p className="py-8 text-center text-sm text-[#64748b]">Loading reports…</p>
             ) : buildingItems.length === 0 ? (
-              <p className="py-8 text-center text-sm leading-6 text-[#64748b]">{selectedBuilding ? `No found items are listed for ${selectedBuilding}.` : "No found inventory items match the labeled buildings."}</p>
+              <p className="py-8 text-center text-sm leading-6 text-[#64748b]">{selectedBuilding ? `No matching reports for ${selectedBuilding}.` : "No matching reports for the labeled buildings."}</p>
             ) : (
               <ul className="space-y-3">
                 {buildingItems.map((item) => (
-                  <li className="border-b border-[#e8efeb] px-1 pb-3 last:border-0" key={item.id}>
+                  <li className="border-b border-[#e8efeb] px-1 pb-3 last:border-0" key={`${item.type}-${item.id}`}>
                     <p className="font-semibold text-[#17212b]">{item.title}</p>
+                    {reportFilter === "all" && <p className="text-xs font-semibold text-[#006747]">{reportFilters[item.type]}</p>}
                     {item.description && <p className="mt-1 line-clamp-3 text-sm leading-5 text-[#52615b]">{item.description}</p>}
                     <p className="mt-2 text-xs text-[#74827c]">{item.location} · {formatDate(item.date)}</p>
                   </li>

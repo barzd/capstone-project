@@ -264,6 +264,14 @@ class PickupAppointmentReceiptSerializer(serializers.ModelSerializer):
         fields = ["id", "scheduled_at"]
 
 
+class PickupUpdateSerializer(serializers.ModelSerializer):
+    id = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = PickupAppointment
+        fields = ["id", "item_title", "scheduled_at", "pickup_location", "status"]
+
+
 class StaffPickupAppointmentSerializer(serializers.ModelSerializer):
     id = serializers.CharField(read_only=True)
     item_id = serializers.CharField(source="item_identifier", read_only=True)

@@ -1,6 +1,7 @@
 import { API_BASE_URL } from "./api-base-url"
 import { useState, type FormEvent } from "react"
 import PhotoField from "./PhotoField"
+import AIMatches from "./AIMatches"
 import ChoiceField, {
   LocationDetailsField,
   readChoice,
@@ -49,7 +50,9 @@ function getErrorMessage(payload: unknown, status: number): string {
   return `Could not submit the lost item (HTTP ${status}).`
 }
 
-export default function LostItemReport() {
+export default function LostItemReport({
+  initialLocation,
+}: { initialLocation?: string } = {}) {
   // Changing the key after a successful submit clears every field.
   const [formKey, setFormKey] = useState(0)
   const [photo, setPhoto] = useState<Blob | null>(null)
@@ -160,6 +163,8 @@ export default function LostItemReport() {
         </section>
       )}
 
+      {submittedItemId && <AIMatches key={submittedItemId} reportId={submittedItemId} />}
+
       <form
         className="space-y-5 rounded-3xl border border-[#dce9e3] bg-white p-6 shadow-sm sm:p-8"
         key={formKey}
@@ -198,6 +203,7 @@ export default function LostItemReport() {
           <ChoiceField
             extraOptions={[NOT_SURE_OPTION]}
             label="Location last seen"
+            defaultValue={formKey === 0 ? initialLocation : undefined}
             name="location"
             options={CAMPUS_LOCATIONS}
             otherLabel="Specify location"
